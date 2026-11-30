@@ -6,3 +6,5 @@ _fast_cache/
 *.pkl
 _fast_cache_v2/
 recaps/
+
+.streamlit/secrets.toml
