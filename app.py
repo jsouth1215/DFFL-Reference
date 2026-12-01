@@ -2190,7 +2190,49 @@ div[role="radiogroup"] {
 }
 </style>''', unsafe_allow_html=True)
 
+# Deep-link routing via URL query params (?tab=Playoffs&view=Playoff+Machine&live=1)
+_qp_tab_raw = str(_qp.get("tab", "") or "").strip()
+_qp_view_raw = str(_qp.get("view", "") or "").strip()
+_qp_live_raw = str(_qp.get("live", "") or "").strip().lower()
+_qp_sig = (_qp_tab_raw.lower(), _qp_view_raw.lower(), _qp_live_raw)
+
+if any(_qp_sig) and st.session_state.get("_last_qp_sig") != _qp_sig:
+    st.session_state["_last_qp_sig"] = _qp_sig
+    _nav_lookup = {t.lower(): t for t in NAV_TABS}
+    _t_low = _qp_tab_raw.lower().replace("-", " ").replace("_", " ").strip()
+    if _t_low in ("playoff machine", "machine", "pm"):
+        st.session_state["main_nav_tab"] = "Playoffs"
+        st.session_state["po_tab_view_mode"] = "Playoff Machine"
+    elif _t_low in _nav_lookup:
+        st.session_state["main_nav_tab"] = _nav_lookup[_t_low]
+
+    if _qp_view_raw:
+        _v_low = _qp_view_raw.lower().replace("-", " ").replace("_", " ").strip()
+        _po_view_aliases = {
+            "playoff machine": "Playoff Machine",
+            "machine": "Playoff Machine",
+            "pm": "Playoff Machine",
+            "playoff brackets": "Playoff Brackets",
+            "brackets": "Playoff Brackets",
+            "all time playoff record by team": "All-Time Playoff Record by Team",
+            "playoff record": "All-Time Playoff Record by Team",
+            "records": "All-Time Playoff Record by Team",
+        }
+        if _v_low in _po_view_aliases:
+            st.session_state["po_tab_view_mode"] = _po_view_aliases[_v_low]
+
+    if _qp_live_raw in ("1", "true", "yes", "on"):
+        st.session_state["pm_live_enabled"] = True
+
 active_tab = st.radio("Navigation", NAV_TABS, horizontal=True, label_visibility="collapsed", key="main_nav_tab")
+
+# Keep browser URL synced to current tab so any page can be copy-pasted directly
+if st.query_params.get("tab") != active_tab:
+    st.query_params["tab"] = active_tab
+if active_tab != "Playoffs":
+    for _k_rm in ("view", "live"):
+        if _k_rm in st.query_params:
+            del st.query_params[_k_rm]
 
 # ================= TAB 0: HOME =================
 if active_tab == "Home":
@@ -4586,6 +4628,10 @@ elif active_tab == "Playoffs":
         label_visibility="collapsed",
         key="po_tab_view_mode"
     )
+    if st.query_params.get("view") != po_view_mode:
+        st.query_params["view"] = po_view_mode
+    if po_view_mode != "Playoff Machine" and "live" in st.query_params:
+        del st.query_params["live"]
     st.write("---")
 
     if po_view_mode == "Playoff Machine":
