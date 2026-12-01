@@ -3855,16 +3855,16 @@ elif active_tab == "Records":
         _html_m = [
             '<div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px; background:#fff; margin-top:8px;">',
             '<table style="width:100%; border-collapse:collapse; font-size:12.5px; white-space:nowrap;">',
-            '<thead><tr>' + f'<th style="{_th_s} text-align:left; position:sticky; left:0; z-index:2; border-right:2px solid #cbd5e1;">Manager</th>' +
+            '<thead><tr>' + f'<th style="{_th_s} text-align:left; position:sticky; left:0; z-index:2; border-right:2px solid #cbd5e1;">Opponent</th>' +
             ''.join([f'<th style="{_th_s}">{m}</th>' for m in _mgrs]) + '</tr></thead><tbody>'
         ]
         for _r_m in _mgrs:
             _row_cells = [f'<td style="padding:6px 10px; font-weight:700; background:#f8fafc; border-bottom:1px solid #f1f5f9; border-right:2px solid #cbd5e1; position:sticky; left:0; z-index:1;">{_r_m}</td>']
             for _c_m in _mgrs:
                 if _r_m == _c_m:
-                    _row_cells.append('<td style="padding:6px 8px; text-align:center; background:#f1f5f9; color:#94a3b8; border-bottom:1px solid #f1f5f9;">—</td>')
+                    _row_cells.append('<td style="padding:6px 8px; background:#000000; border-bottom:1px solid #1e293b;"></td>')
                 else:
-                    _w, _l, _t = _pair_wl.get((_r_m, _c_m), (0, 0, 0))
+                    _w, _l, _t = _pair_wl.get((_c_m, _r_m), (0, 0, 0))
                     if _w + _l + _t == 0:
                         _row_cells.append('<td style="padding:6px 8px; text-align:center; color:#94a3b8; border-bottom:1px solid #f1f5f9;">0-0</td>')
                     else:
@@ -3878,7 +3878,7 @@ elif active_tab == "Records":
                         _row_cells.append(f'<td style="padding:6px 8px; text-align:center; background:{_bg}; color:{_fg}; font-weight:{_fw}; border-bottom:1px solid #f1f5f9;">{_rec}</td>')
             _html_m.append('<tr>' + ''.join(_row_cells) + '</tr>')
         _html_m.append('</tbody></table></div>')
-        st.caption("Read across each row: e.g., Row = Manager, Column = Opponent (green = winning series, red = losing series).")
+        st.caption("Read down each column: Column = Manager, Row = Opponent (green = winning series, red = losing series).")
         st.markdown("".join(_html_m), unsafe_allow_html=True)
 
     elif rec_type == "Lowest Scoring Weekly Bags":
