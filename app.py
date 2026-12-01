@@ -2867,10 +2867,13 @@ elif active_tab == "Schedule":
             szn_reg_all['Wk_Int'] = pd.to_numeric(szn_reg_all['Week_Num'], errors='coerce').fillna(0).astype(int)
             szn_reg_all['PF_Rk'] = szn_reg_all.groupby('Wk_Int')['Actual_Points'].rank(ascending=False, method='min').astype(int)
             szn_reg_all['PA_Rk'] = szn_reg_all.groupby('Wk_Int')['Opp_Points'].rank(ascending=False, method='min').astype(int)
+            _is_bag_szn = s_str.isdigit() and int(s_str) >= 2019
             for _, rk_r in szn_reg_all.iterrows():
                 k_rk = (int(rk_r['Wk_Int']), str(rk_r['Team_Name']).strip())
-                pf_rk_map[k_rk] = format_ordinal(int(rk_r['PF_Rk']))
-                pa_rk_map[k_rk] = format_ordinal(int(rk_r['PA_Rk']))
+                _pf_i = int(rk_r['PF_Rk'])
+                _pa_i = int(rk_r['PA_Rk'])
+                pf_rk_map[k_rk] = f"{format_ordinal(_pf_i)} 💰" if (_pf_i == 1 and _is_bag_szn) else format_ordinal(_pf_i)
+                pa_rk_map[k_rk] = f"{format_ordinal(_pa_i)} 💰" if (_pa_i == 1 and _is_bag_szn) else format_ordinal(_pa_i)
 
         sched_rows_out = []
         played_reg_wks = set()
@@ -3171,16 +3174,34 @@ elif active_tab == "Matchups":
         h2h['Season_Str'] = h2h['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
 
         if m_sub_view == "Head-to-Head Game Log":
+            # Compute weekly regular-season PF Rank across all seasons for 💰 badge (2019+)
+            _m_reg = games[games['Game_Type'] == 1].copy()
+            _m_pf_rk_map = {}
+            if not _m_reg.empty:
+                _m_reg['S_Str'] = _m_reg['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+                _m_reg['Wk_I'] = pd.to_numeric(_m_reg['Week_Num'], errors='coerce').fillna(0).astype(int)
+                _m_reg['PF_Rk'] = _m_reg.groupby(['S_Str', 'Wk_I'])['Actual_Points'].rank(ascending=False, method='min').astype(int)
+                for _, _rr in _m_reg.iterrows():
+                    _s_s = _rr['S_Str']
+                    _rk_i = int(_rr['PF_Rk'])
+                    _bag_ok = _s_s.isdigit() and int(_s_s) >= 2019
+                    _m_pf_rk_map[(_s_s, int(_rr['Wk_I']), str(_rr['Team_Name']).strip())] = (
+                        f"{format_ordinal(_rk_i)} 💰" if (_rk_i == 1 and _bag_ok) else format_ordinal(_rk_i)
+                    )
+
             h2h['Winner'] = h2h.apply(lambda x: x['Team_Name'] if x['W'] == 1 else (x['Opponent_Team_Name'] if x['L'] == 1 else 'Tie'), axis=1)
             h2h['Type'] = h2h['Game_Type'].map({1: 'Regular Season', 2: 'Playoffs'}).fillna(h2h['Game_Type_Str'])
             col_a, col_b = f'{team_a} Pts', f'{team_b} Pts'
+            rk_col_a, rk_col_b = f'{team_a} PF Rank', f'{team_b} PF Rank'
             h2h[col_a] = h2h.apply(lambda r: make_box_link(f"{float(r['Actual_Points']):.1f}", r['Season_Str'], r['Week'], team_a), axis=1)
             h2h[col_b] = h2h.apply(lambda r: make_box_link(f"{float(r['Opp_Points']):.1f}", r['Season_Str'], r['Week'], team_b), axis=1)
             h2h['Margin'] = h2h['Margin'].apply(lambda x: f"{float(x):.1f}")
+            h2h[rk_col_a] = h2h.apply(lambda r: _m_pf_rk_map.get((r['Season_Str'], int(r['Week_Num']), str(team_a).strip()), "-") if int(r['Game_Type']) == 1 else "-", axis=1)
+            h2h[rk_col_b] = h2h.apply(lambda r: _m_pf_rk_map.get((r['Season_Str'], int(r['Week_Num']), str(team_b).strip()), "-") if int(r['Game_Type']) == 1 else "-", axis=1)
             h2h[f'{team_a} Top Scorer'] = h2h.apply(lambda r: game_top_map.get((r['Season_Str'], int(r['Week_Num']), str(team_a).strip()), ""), axis=1)
             h2h[f'{team_b} Top Scorer'] = h2h.apply(lambda r: game_top_map.get((r['Season_Str'], int(r['Week_Num']), str(team_b).strip()), ""), axis=1)
             hl = lambda r: ['font-weight: bold;' if (c == col_a and r['Winner'] == team_a) or (c == col_b and r['Winner'] == team_b) else '' for c in r.index]
-            render_html_table(h2h[['Season_Str', 'Week', 'Type', 'Winner', col_a, col_b, 'Margin', f'{team_a} Top Scorer', f'{team_b} Top Scorer']].rename(columns={'Season_Str': 'Season'}), hl)
+            render_html_table(h2h[['Season_Str', 'Week', 'Type', 'Winner', col_a, rk_col_a, col_b, rk_col_b, 'Margin', f'{team_a} Top Scorer', f'{team_b} Top Scorer']].rename(columns={'Season_Str': 'Season'}), hl)
 
         elif m_sub_view == "Player & Scoring History":
             if box_df.empty:
@@ -3490,7 +3511,8 @@ elif active_tab == "Records":
             "Lowest Scoring Weeks",
             "Highest Scoring Losses",
             "Lowest Scoring Wins",
-            "Lowest Scoring Weekly Bags"
+            "Lowest Scoring Weekly Bags",
+            "Most Points On/Before Thanksgiving"
         ],
         "Swings & Heartbreaks": [
             "Biggest Blowouts",
@@ -3532,7 +3554,8 @@ elif active_tab == "Records":
             "League-Wide Weekly Scoring Records",
             "Positional Scoring by Team (Season / All-Time)",
             "Weekly Scoring Rank Heatmap",
-            "NFL Franchise Usage Matrix (12 Teams x 32 NFL Teams)"
+            "NFL Franchise Usage Matrix (12 Teams x 32 NFL Teams)",
+            "Head-to-Head Record Matrix"
         ]
     }
     if 'Top_2_Game' in games.columns:
@@ -3720,6 +3743,143 @@ elif active_tab == "Records":
         df['Loser Pts'] = df.apply(lambda r: make_box_link(f"{float(r['Opp_Points']):.1f}", r['Season'], r['Week'], r['Opponent_Team_Name']), axis=1)
         df['Margin'] = df['Margin'].apply(lambda x: f"{float(x):.1f}")
         render_html_table(df[['Rank', 'Season', 'Week', 'Team_Name', 'Winner Pts', 'Opponent_Team_Name', 'Loser Pts', 'Margin']].rename(columns={'Team_Name': 'Winner', 'Opponent_Team_Name': 'Loser'}))
+
+    elif rec_type == "Most Points On/Before Thanksgiving":
+        st.markdown("### Most Points Scored On or Before Thanksgiving Day")
+        st.caption(
+            "Total starter points scored from games played on or before Thanksgiving Day (including Wednesday-before-Thanksgiving games starting in 2026). "
+            "Requires Box Score game-date data (2019–present)."
+        )
+        if box_df.empty or 'Game_Date' not in box_df.columns:
+            st.info("Box score game-date data is not available.")
+        else:
+            from datetime import date, timedelta
+            _tb = box_df.copy()
+            _slot_c = 'Slot' if 'Slot' in _tb.columns else None
+            if _slot_c:
+                _tb = _tb[~_tb[_slot_c].astype(str).str.upper().str.strip().isin(['BE', 'IR', 'BENCH', 'TAXI'])].copy()
+            _tb['Season_Int'] = pd.to_numeric(_tb['Season'], errors='coerce').fillna(0).astype(int)
+            _tb['Week_Int'] = pd.to_numeric(_tb['Week'], errors='coerce').fillna(0).astype(int)
+            _tb['Pts_Num'] = pd.to_numeric(_tb['Actual_Points'], errors='coerce').fillna(0.0)
+            _tb['G_Date'] = pd.to_datetime(_tb['Game_Date'], errors='coerce').dt.date
+            _tb = _tb.dropna(subset=['G_Date']).copy()
+            _tb = _tb[_tb['Season_Int'] >= 2019].copy()
+
+            def _tgiving_date(yr):
+                nov1 = date(int(yr), 11, 1)
+                first_thu = 1 + (3 - nov1.weekday()) % 7
+                return date(int(yr), 11, first_thu + 21)
+
+            _tg_map = {yr: _tgiving_date(yr) for yr in _tb['Season_Int'].unique()}
+            # Match games played in the Thanksgiving week window: Mon/Tue/Wed/Thu ending on Thanksgiving Day
+            _tb['TG_Date'] = _tb['Season_Int'].map(_tg_map)
+            _tb['Days_Before_TG'] = (_tb['TG_Date'] - _tb['G_Date']).apply(lambda d: d.days)
+            _tg_hits = _tb[(_tb['Days_Before_TG'] >= 0) & (_tb['Days_Before_TG'] <= 3)].copy()
+
+            if _tg_hits.empty:
+                st.info("No Thanksgiving-day or pre-Thanksgiving starter performances found.")
+            else:
+                # Build lookup of final matchup result & score from games
+                _gm_lkp = {}
+                for _, _gr in games.iterrows():
+                    _gs = str(_gr['Season']).replace('.0', '').strip()
+                    _gw = int(pd.to_numeric(_gr['Week_Num'], errors='coerce') or 0)
+                    _gt = str(_gr['Team_Name']).strip()
+                    _go = str(_gr['Opponent_Team_Name']).strip()
+                    _res = 'W' if _gr['W'] else ('L' if _gr['L'] else 'T')
+                    _gm_lkp[(_gs, _gw, _gt)] = (float(_gr['Actual_Points']), float(_gr['Opp_Points']), _go, _res)
+
+                _tg_rows = []
+                for (_yr, _wk, _tm), _grp in _tg_hits.groupby(['Season_Int', 'Week_Int', 'Team_Name']):
+                    _tm_s = str(_tm).strip()
+                    if _tm_s.upper() == 'CAM':
+                        continue
+                    _pts_sum = float(_grp['Pts_Num'].sum())
+                    _grp_s = _grp.sort_values('Pts_Num', ascending=False)
+                    _p_col = 'Player_Name' if 'Player_Name' in _grp_s.columns else 'Player'
+                    _pos_col = 'Position' if 'Position' in _grp_s.columns else 'Pos'
+                    _brk = ", ".join([
+                        f"{r[_p_col]} ({r[_pos_col]}, {float(r['Pts_Num']):.1f})"
+                        for _, r in _grp_s.iterrows()
+                    ])
+                    _gi = _gm_lkp.get((str(_yr), int(_wk), _tm_s))
+                    _fin_str = f"{_gi[0]:.1f} - {_gi[1]:.1f}" if _gi else "-"
+                    _opp_str = _gi[2] if _gi else "-"
+                    _out_str = _gi[3] if _gi else "-"
+                    _tg_rows.append({
+                        'Season': str(_yr),
+                        'Week': int(_wk),
+                        'Team': _tm_s,
+                        'TG_Num': _pts_sum,
+                        'Starters': len(_grp_s),
+                        'Pts by Thanksgiving': make_box_link(f"{_pts_sum:.1f}", str(_yr), int(_wk), _tm_s),
+                        'Final Score': _fin_str,
+                        'Opponent': _opp_str,
+                        'Outcome': _out_str,
+                        'Thanksgiving Starters': _brk,
+                    })
+
+                if _tg_rows:
+                    _tg_df = pd.DataFrame(_tg_rows).sort_values(['TG_Num', 'Season'], ascending=[False, False]).head(25).reset_index(drop=True)
+                    _tg_df = apply_competition_rank(_tg_df, 'TG_Num', round_digits=1)
+                    render_html_table(
+                        _tg_df[['Rank', 'Season', 'Week', 'Team', 'Starters', 'Pts by Thanksgiving', 'Final Score', 'Opponent', 'Outcome', 'Thanksgiving Starters']],
+                        left_align_cols=['Thanksgiving Starters']
+                    )
+
+    elif rec_type == "Head-to-Head Record Matrix":
+        st.markdown("### All-Time Head-to-Head Record Matrix")
+        _h2h_scope = st.radio(
+            "Game Scope:",
+            ["Regular Season + Playoffs", "Regular Season Only", "Playoffs Only"],
+            horizontal=True,
+            key="rec_h2h_mat_scope"
+        )
+        if _h2h_scope == "Regular Season Only":
+            _hm_df = games[games['Game_Type'] == 1].copy()
+        elif _h2h_scope == "Playoffs Only":
+            _hm_df = games[games['Game_Type'] == 2].copy()
+        else:
+            _hm_df = games[games['Game_Type'].isin([1, 2])].copy()
+
+        _hm_df['T1'] = _hm_df['Team_Name'].astype(str).str.strip()
+        _hm_df['T2'] = _hm_df['Opponent_Team_Name'].astype(str).str.strip()
+        _hm_df = _hm_df[(_hm_df['T1'].str.upper() != 'CAM') & (_hm_df['T2'].str.upper() != 'CAM') & (_hm_df['T2'].str.upper() != 'BYE')].copy()
+
+        _mgrs = sorted([m for m in teams if str(m).strip().upper() != 'CAM'])
+        _pair_wl = {}
+        for (_a, _b), _g in _hm_df.groupby(['T1', 'T2']):
+            _pair_wl[(_a, _b)] = (int(_g['W'].sum()), int(_g['L'].sum()), int(_g['T'].sum()))
+
+        _th_s = "padding: 6px 8px; background: #f8fafc; border-bottom: 2px solid #cbd5e1; font-size: 12px; font-weight: 700; text-align: center; color: #0f172a;"
+        _html_m = [
+            '<div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px; background:#fff; margin-top:8px;">',
+            '<table style="width:100%; border-collapse:collapse; font-size:12.5px; white-space:nowrap;">',
+            '<thead><tr>' + f'<th style="{_th_s} text-align:left; position:sticky; left:0; z-index:2; border-right:2px solid #cbd5e1;">Manager</th>' +
+            ''.join([f'<th style="{_th_s}">{m}</th>' for m in _mgrs]) + '</tr></thead><tbody>'
+        ]
+        for _r_m in _mgrs:
+            _row_cells = [f'<td style="padding:6px 10px; font-weight:700; background:#f8fafc; border-bottom:1px solid #f1f5f9; border-right:2px solid #cbd5e1; position:sticky; left:0; z-index:1;">{_r_m}</td>']
+            for _c_m in _mgrs:
+                if _r_m == _c_m:
+                    _row_cells.append('<td style="padding:6px 8px; text-align:center; background:#f1f5f9; color:#94a3b8; border-bottom:1px solid #f1f5f9;">—</td>')
+                else:
+                    _w, _l, _t = _pair_wl.get((_r_m, _c_m), (0, 0, 0))
+                    if _w + _l + _t == 0:
+                        _row_cells.append('<td style="padding:6px 8px; text-align:center; color:#94a3b8; border-bottom:1px solid #f1f5f9;">0-0</td>')
+                    else:
+                        _rec = f"{_w}-{_l}" + (f"-{_t}" if _t > 0 else "")
+                        if _w > _l:
+                            _bg, _fg, _fw = "#dcfce7", "#166534", "700"
+                        elif _l > _w:
+                            _bg, _fg, _fw = "#fee2e2", "#991b1b", "600"
+                        else:
+                            _bg, _fg, _fw = "#f8fafc", "#334155", "600"
+                        _row_cells.append(f'<td style="padding:6px 8px; text-align:center; background:{_bg}; color:{_fg}; font-weight:{_fw}; border-bottom:1px solid #f1f5f9;">{_rec}</td>')
+            _html_m.append('<tr>' + ''.join(_row_cells) + '</tr>')
+        _html_m.append('</tbody></table></div>')
+        st.caption("Read across each row: e.g., Row = Manager, Column = Opponent (green = winning series, red = losing series).")
+        st.markdown("".join(_html_m), unsafe_allow_html=True)
 
     elif rec_type == "Lowest Scoring Weekly Bags":
         df = games[games['Is_High_Scorer']].copy()
@@ -4798,14 +4958,39 @@ elif active_tab == "Playoffs":
                 })
             return sorted(out, key=lambda x: min(x['s1'], x['s2']))
 
+        # Compute weekly bag winners (2019+) & per-team scores across ALL games in this season
+        _po_bag_era = szn_clean.isdigit() and int(szn_clean) >= 2019
+        _szn_all_g = games[(games['Season'] == szn_clean) & (games['Actual_Points'] > 0)].copy()
+        _wk_bag_winners = {}  # wk_int -> list of (team_name, score)
+        _wk_team_score = {}   # (wk_int, team_name) -> score
+        if not _szn_all_g.empty:
+            _szn_all_g['Wk_I'] = pd.to_numeric(_szn_all_g['Week_Num'], errors='coerce').fillna(0).astype(int)
+            for _w_i, _wgrp in _szn_all_g.groupby('Wk_I'):
+                for _, _wr in _wgrp.iterrows():
+                    _wk_team_score[(int(_w_i), str(_wr['Team_Name']).strip())] = float(_wr['Actual_Points'])
+                if _po_bag_era:
+                    _mx = float(_wgrp['Actual_Points'].max())
+                    _winners = _wgrp[_wgrp['Actual_Points'] >= _mx - 1e-6]
+                    _wk_bag_winners[int(_w_i)] = [
+                        (str(r['Team_Name']).strip(), float(r['Actual_Points']))
+                        for _, r in _winners.drop_duplicates(subset=['Team_Name']).iterrows()
+                    ]
+
+        def _is_bag_win(wk_i, tm_name):
+            if not _po_bag_era:
+                return False
+            return any(t == tm_name for t, _ in _wk_bag_winners.get(int(wk_i), []))
+
         def _render_card_html(m, subtitle=""):
             sub_html = f'<div class="dffl-match-sub">{subtitle} &bull; Week {m["wk"]}</div>' if subtitle else f'<div class="dffl-match-sub">Week {m["wk"]}</div>'
             c1_cls = "dffl-team-row dffl-team-win" if m['win'] == m['t1'] else "dffl-team-row dffl-team-loss"
             c2_cls = "dffl-team-row dffl-team-win" if m['win'] == m['t2'] else "dffl-team-row dffl-team-loss"
             s1_lbl = f'<span class="dffl-seed-badge">#{m["s1"]}</span>' if m['s1'] < 99 else ''
             s2_lbl = f'<span class="dffl-seed-badge">#{m["s2"]}</span>' if m['s2'] < 99 else ''
-            p1_lnk = make_box_link(f"{m['p1']:.1f}", szn_clean, m['wk'], m['t1'])
-            p2_lnk = make_box_link(f"{m['p2']:.1f}", szn_clean, m['wk'], m['t2'])
+            b1_em = " 💰" if _is_bag_win(m['wk'], m['t1']) else ""
+            b2_em = " 💰" if _is_bag_win(m['wk'], m['t2']) else ""
+            p1_lnk = make_box_link(f"{m['p1']:.1f}", szn_clean, m['wk'], m['t1']) + b1_em
+            p2_lnk = make_box_link(f"{m['p2']:.1f}", szn_clean, m['wk'], m['t2']) + b2_em
             return (
                 f'<div class="dffl-match-card">{sub_html}'
                 f'<div class="{c1_cls}"><span>{s1_lbl}{m["t1"]}</span><span>{p1_lnk}</span></div>'
@@ -4823,8 +5008,9 @@ elif active_tab == "Playoffs":
             sf_list = _dedup_round_games(sf_df)
             fn_list = _dedup_round_games(fn_df)
 
-            # Find #1 and #2 seed teams for First-Round Bye cards when Quarterfinals exist
             bye_teams = sorted([tm for tm, sd in seed_map.items() if sd in (1, 2)], key=lambda x: seed_map[x])
+            _po_rendered_by_wk = {}  # wk_int -> set of team names still in championship bracket
+            _round_weeks = []        # list of (round_label, wk_int)
 
             st.markdown(f"### {szn_clean} Championship Playoff Bracket")
 
@@ -4832,33 +5018,57 @@ elif active_tab == "Playoffs":
 
             # Column 1: Quarterfinals (if 6-team playoff era)
             if qf_list:
+                _qf_wk = int(qf_list[0]['wk'])
+                _round_weeks.append(("Quarterfinals", _qf_wk))
+                _po_rendered_by_wk.setdefault(_qf_wk, set())
                 qf_cards = []
                 if len(bye_teams) >= 1:
                     t_b1 = bye_teams[0]
+                    _po_rendered_by_wk[_qf_wk].add(t_b1)
+                    _b1_pts = _wk_team_score.get((_qf_wk, t_b1))
+                    _b1_em = " 💰" if _is_bag_win(_qf_wk, t_b1) else ""
+                    _b1_right = (make_box_link(f"{_b1_pts:.1f}", szn_clean, _qf_wk, t_b1) + _b1_em) if _b1_pts is not None else '<span style="color:#16a34a;">BYE</span>'
                     qf_cards.append(
-                        f'<div class="dffl-bye-card"><div class="dffl-match-sub">First-Round Bye</div>'
+                        f'<div class="dffl-bye-card"><div class="dffl-match-sub">First-Round Bye &bull; Week {_qf_wk}</div>'
                         f'<div class="dffl-team-row" style="border:none; padding: 6px 4px; font-weight:700;">'
-                        f'<span><span class="dffl-seed-badge">#1</span>{t_b1} ({rec_map.get(t_b1, "")})</span><span style="color:#16a34a;">BYE</span></div></div>'
+                        f'<span><span class="dffl-seed-badge">#1</span>{t_b1} ({rec_map.get(t_b1, "")})</span><span>{_b1_right}</span></div></div>'
                     )
                 for idx_q, mq in enumerate(qf_list):
+                    _po_rendered_by_wk[_qf_wk].update([mq['t1'], mq['t2']])
                     qf_cards.append(_render_card_html(mq, f"Quarterfinal {idx_q + 1}"))
                 if len(bye_teams) >= 2:
                     t_b2 = bye_teams[1]
+                    _po_rendered_by_wk[_qf_wk].add(t_b2)
+                    _b2_pts = _wk_team_score.get((_qf_wk, t_b2))
+                    _b2_em = " 💰" if _is_bag_win(_qf_wk, t_b2) else ""
+                    _b2_right = (make_box_link(f"{_b2_pts:.1f}", szn_clean, _qf_wk, t_b2) + _b2_em) if _b2_pts is not None else '<span style="color:#16a34a;">BYE</span>'
                     qf_cards.append(
-                        f'<div class="dffl-bye-card"><div class="dffl-match-sub">First-Round Bye</div>'
+                        f'<div class="dffl-bye-card"><div class="dffl-match-sub">First-Round Bye &bull; Week {_qf_wk}</div>'
                         f'<div class="dffl-team-row" style="border:none; padding: 6px 4px; font-weight:700;">'
-                        f'<span><span class="dffl-seed-badge">#2</span>{t_b2} ({rec_map.get(t_b2, "")})</span><span style="color:#16a34a;">BYE</span></div></div>'
+                        f'<span><span class="dffl-seed-badge">#2</span>{t_b2} ({rec_map.get(t_b2, "")})</span><span>{_b2_right}</span></div></div>'
                     )
                 cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Quarterfinals</div>{"".join(qf_cards)}</div>')
 
             # Column 2: Semifinals
             if sf_list:
-                sf_cards = [_render_card_html(ms, f"Semifinal {idx_s + 1}") for idx_s, ms in enumerate(sf_list)]
+                _sf_wk = int(sf_list[0]['wk'])
+                _round_weeks.append(("Semifinals", _sf_wk))
+                _po_rendered_by_wk.setdefault(_sf_wk, set())
+                sf_cards = []
+                for idx_s, ms in enumerate(sf_list):
+                    _po_rendered_by_wk[_sf_wk].update([ms['t1'], ms['t2']])
+                    sf_cards.append(_render_card_html(ms, f"Semifinal {idx_s + 1}"))
                 cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Semifinals</div>{"".join(sf_cards)}</div>')
 
             # Column 3: Finals + Champion Banner
             if fn_list:
-                fn_cards = [_render_card_html(mf, "League Championship") for mf in fn_list]
+                _fn_wk = int(fn_list[0]['wk'])
+                _round_weeks.append(("Championship Finals", _fn_wk))
+                _po_rendered_by_wk.setdefault(_fn_wk, set())
+                fn_cards = []
+                for mf in fn_list:
+                    _po_rendered_by_wk[_fn_wk].update([mf['t1'], mf['t2']])
+                    fn_cards.append(_render_card_html(mf, "League Championship"))
                 champ_tm = fn_list[0]['win']
                 champ_sd = seed_map.get(champ_tm, "")
                 sd_str = f" (#{champ_sd} Seed)" if champ_sd and champ_sd < 99 else ""
@@ -4872,6 +5082,27 @@ elif active_tab == "Playoffs":
                 cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Championship Finals</div>{"".join(fn_cards)}</div>')
 
             st.markdown(f'<div class="dffl-brk-grid">{"".join(cols_html)}</div>', unsafe_allow_html=True)
+
+            # Non-playoff Weekly Bag Winners box (2019+)
+            if _po_bag_era and _round_weeks:
+                _ext_bag_rows = []
+                for _rlbl, _rwk in _round_weeks:
+                    _in_brk = _po_rendered_by_wk.get(_rwk, set())
+                    for _btm, _bpts in _wk_bag_winners.get(_rwk, []):
+                        if _btm not in _in_brk:
+                            _blnk = make_box_link(f"{_bpts:.1f}", szn_clean, _rwk, _btm)
+                            _ext_bag_rows.append(
+                                f'<div class="dffl-team-row" style="padding: 6px 12px;">'
+                                f'<span><strong>{_rlbl} (Week {_rwk}):</strong> {_btm}</span>'
+                                f'<span>{_blnk} 💰</span></div>'
+                            )
+                if _ext_bag_rows:
+                    st.markdown(
+                        f'<div class="dffl-match-card" style="max-width: 460px; margin-top: 8px; border-color: #eab308;">'
+                        f'<div class="dffl-match-sub" style="background:#fefce8; color:#854d0e;">💰 Non-Playoff Weekly Bag Winners</div>'
+                        f'{"".join(_ext_bag_rows)}</div>',
+                        unsafe_allow_html=True
+                    )
 
             # Only show Last Place Game for 2026+ (no historical consolation/placement games)
             if szn_clean.isdigit() and int(szn_clean) >= 2026 and not cons_games.empty:
