@@ -1844,6 +1844,21 @@
     "detail": "Played \u2014 1 snap (early exit?)",
     "snaps": 1
   },
+  "2026|12|Cav|Lions D/ST": {
+    "cat": "Played (D/ST)",
+    "detail": "Played vs. CHI",
+    "snaps": 0
+  },
+  "2026|12|Lukas|Chase McLaughlin": {
+    "cat": "Injured / Inactive (DNP)",
+    "detail": "0 Snaps / DNP",
+    "snaps": 0
+  },
+  "2026|12|Noah|Evan Engram": {
+    "cat": "Played (0.0)",
+    "detail": "Played \u2014 38 snaps",
+    "snaps": 38
+  },
   "2026|1|Matt|Chargers D/ST": {
     "cat": "Played (D/ST)",
     "detail": "Played vs. ARI",
