@@ -2381,6 +2381,13 @@ if active_tab == "Home":
                     except Exception:
                         return 0.0
 
+                def _pill(text, bg, fg, extra_style=""):
+                    return (
+                        f'<span style="display:inline-block; min-width:38px; text-align:center; '
+                        f'font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; '
+                        f'background:{bg}; color:{fg}; line-height:18px; {extra_style}">{text}</span>'
+                    )
+
                 def _fmt_team_best_swing(tm_name, item, pfx):
                     win_ml = item.get(f'{pfx}_Win_ML')
                     loss_ml = item.get(f'{pfx}_Loss_ML')
@@ -2395,21 +2402,30 @@ if active_tab == "Home":
 
                     candidates = [(po_sw, "PO"), (bye_sw, "Bye"), (lp_sw, "LPG")]
                     best_val, best_lbl = max(candidates, key=lambda x: x[0])
+                    pill_colors = {
+                        "PO": ("#dbeafe", "#1e40af"),
+                        "Bye": ("#dcfce7", "#166534"),
+                        "LPG": ("#fee2e2", "#991b1b"),
+                    }
 
                     if best_val >= 0.5:
-                        return f"{tm_name} +/- {best_val:.0f}% ({best_lbl})", best_val
+                        bg, fg = pill_colors[best_lbl]
+                        num_h = f'<span style="display:inline-block; min-width:44px; text-align:right; font-weight:700; color:#0f172a; margin-right:6px;">&plusmn;{best_val:.0f}%</span>'
+                        return f'<div>{num_h}{_pill(best_lbl, bg, fg)}</div>', best_val
                     if bye_locked:
-                        return f"{tm_name} Locked (Bye)", 0.0
+                        return f'<div>{_pill("Bye Locked", "#f0fdf4", "#15803d", "border:1px solid #bbf7d0; min-width:86px;")}</div>', 0.0
                     if lp_locked:
-                        return f"{tm_name} Locked (LPG)", 0.0
+                        return f'<div>{_pill("LPG Locked", "#fef2f2", "#b91c1c", "border:1px solid #fecaca; min-width:86px;")}</div>', 0.0
                     s_win = str(win_ml).strip()
                     if s_win == "CLINCHED":
-                        return f"{tm_name} Clinched", 0.0
+                        return f'<div>{_pill("Clinched", "#f0fdf4", "#15803d", "border:1px solid #bbf7d0; min-width:86px;")}</div>', 0.0
                     if s_win == "ELIM":
-                        return f"{tm_name} Elim", 0.0
+                        return f'<div>{_pill("Eliminated", "#f1f5f9", "#64748b", "min-width:86px;")}</div>', 0.0
                     if best_val > 0.0:
-                        return f"{tm_name} +/- <1% ({best_lbl})", best_val
-                    return f"{tm_name} No Stakes", 0.0
+                        bg, fg = pill_colors[best_lbl]
+                        num_h = f'<span style="display:inline-block; min-width:44px; text-align:right; font-weight:700; color:#0f172a; margin-right:6px;">&plusmn;&lt;1%</span>'
+                        return f'<div>{num_h}{_pill(best_lbl, bg, fg)}</div>', best_val
+                    return f'<div>{_pill("No Stakes", "#f1f5f9", "#64748b", "min-width:86px;")}</div>', 0.0
 
                 def _fmt_h2h_and_streak(tm_a, tm_b):
                     h_g = games[
@@ -2446,17 +2462,31 @@ if active_tab == "Home":
                 for item in next_wk_lev:
                     t1 = item['Team_1']
                     t2 = item['Team_2']
-                    t1_str, s1 = _fmt_team_best_swing(t1, item, 'Team_1')
-                    t2_str, s2 = _fmt_team_best_swing(t2, item, 'Team_2')
+                    r1 = rec_lookup.get(t1, '')
+                    r2 = rec_lookup.get(t2, '')
+                    t1_html, s1 = _fmt_team_best_swing(t1, item, 'Team_1')
+                    t2_html, s2 = _fmt_team_best_swing(t2, item, 'Team_2')
+                    m_html = (
+                        '<div style="display:flex; flex-direction:column; gap:4px; line-height:22px;">'
+                        f'<div><strong style="color:#0f172a;">{t1}</strong> <span style="color:#64748b; font-size:12px;">({r1})</span></div>'
+                        f'<div><strong style="color:#0f172a;">{t2}</strong> <span style="color:#64748b; font-size:12px;">({r2})</span></div>'
+                        '</div>'
+                    )
+                    sw_html = (
+                        '<div style="display:flex; flex-direction:column; gap:4px; line-height:22px; align-items:center;">'
+                        f'{t1_html}{t2_html}'
+                        '</div>'
+                    )
+                    h2h_txt = _fmt_h2h_and_streak(t1, t2)
+                    h2h_cell = make_matchup_link(h2h_txt, t1, t2) if h2h_txt != "First Meeting" else h2h_txt
                     nw_rows.append({
-                        'Matchup': f"{t1} ({rec_lookup.get(t1, '')}) vs. {t2} ({rec_lookup.get(t2, '')})",
-                        'Key Odds Swing': f"{t1_str}  /  {t2_str}",
-                        'All-Time H2H': _fmt_h2h_and_streak(t1, t2),
+                        'Matchup': m_html,
+                        'Key Odds Swing': sw_html,
+                        'All-Time H2H': h2h_cell,
                         '_tot_swing': s1 + s2
                     })
                 nw_df = pd.DataFrame(nw_rows).sort_values('_tot_swing', ascending=False).drop(columns=['_tot_swing']).reset_index(drop=True)
-                hl_nw = lambda r: ['font-family: monospace; font-weight: 600;' if c == 'Key Odds Swing' else ('font-weight: 600;' if c == 'Matchup' else '') for c in r.index]
-                render_html_table(nw_df, highlight_fn=hl_nw)
+                render_html_table(nw_df, left_align_cols=['Matchup'])
                 st.caption("Shows each team's highest-impact win/loss swing across Playoff (PO), First-Round Bye (Bye), or Last Place Game (LPG) odds.")
             else:
                 st.markdown("### Upcoming Matchups")
