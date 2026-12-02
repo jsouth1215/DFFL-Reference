@@ -2383,8 +2383,8 @@ if active_tab == "Home":
 
                 def _pill(text, bg, fg, extra_style=""):
                     return (
-                        f'<span style="display:inline-block; min-width:38px; text-align:center; '
-                        f'font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; '
+                        f'<span style="display:inline-block; min-width:112px; text-align:center; '
+                        f'font-size:11px; font-weight:700; padding:1px 7px; border-radius:4px; '
                         f'background:{bg}; color:{fg}; line-height:18px; {extra_style}">{text}</span>'
                     )
 
@@ -2400,12 +2400,12 @@ if active_tab == "Home":
                     bye_locked = bool(item.get(f'{pfx}_Bye_Locked', False))
                     lp_locked = bool(item.get(f'{pfx}_LP_Locked', False))
 
-                    candidates = [(po_sw, "PO"), (bye_sw, "Bye"), (lp_sw, "LPG")]
+                    candidates = [(po_sw, "Playoffs"), (bye_sw, "Bye"), (lp_sw, "Last Place Game")]
                     best_val, best_lbl = max(candidates, key=lambda x: x[0])
                     pill_colors = {
-                        "PO": ("#dbeafe", "#1e40af"),
+                        "Playoffs": ("#dbeafe", "#1e40af"),
                         "Bye": ("#dcfce7", "#166534"),
-                        "LPG": ("#fee2e2", "#991b1b"),
+                        "Last Place Game": ("#fee2e2", "#991b1b"),
                     }
 
                     if best_val >= 0.5:
@@ -2413,19 +2413,19 @@ if active_tab == "Home":
                         num_h = f'<span style="display:inline-block; min-width:44px; text-align:right; font-weight:700; color:#0f172a; margin-right:6px;">&plusmn;{best_val:.0f}%</span>'
                         return f'<div>{num_h}{_pill(best_lbl, bg, fg)}</div>', best_val
                     if bye_locked:
-                        return f'<div>{_pill("Bye Locked", "#f0fdf4", "#15803d", "border:1px solid #bbf7d0; min-width:86px;")}</div>', 0.0
+                        return f'<div>{_pill("Bye Locked", "#f0fdf4", "#15803d", "border:1px solid #bbf7d0; min-width:162px;")}</div>', 0.0
                     if lp_locked:
-                        return f'<div>{_pill("LPG Locked", "#fef2f2", "#b91c1c", "border:1px solid #fecaca; min-width:86px;")}</div>', 0.0
+                        return f'<div>{_pill("Last Place Locked", "#fef2f2", "#b91c1c", "border:1px solid #fecaca; min-width:162px;")}</div>', 0.0
                     s_win = str(win_ml).strip()
                     if s_win == "CLINCHED":
-                        return f'<div>{_pill("Clinched", "#f0fdf4", "#15803d", "border:1px solid #bbf7d0; min-width:86px;")}</div>', 0.0
+                        return f'<div>{_pill("Playoffs Clinched", "#f0fdf4", "#15803d", "border:1px solid #bbf7d0; min-width:162px;")}</div>', 0.0
                     if s_win == "ELIM":
-                        return f'<div>{_pill("Eliminated", "#f1f5f9", "#64748b", "min-width:86px;")}</div>', 0.0
+                        return f'<div>{_pill("Eliminated", "#f1f5f9", "#64748b", "min-width:162px;")}</div>', 0.0
                     if best_val > 0.0:
                         bg, fg = pill_colors[best_lbl]
                         num_h = f'<span style="display:inline-block; min-width:44px; text-align:right; font-weight:700; color:#0f172a; margin-right:6px;">&plusmn;&lt;1%</span>'
                         return f'<div>{num_h}{_pill(best_lbl, bg, fg)}</div>', best_val
-                    return f'<div>{_pill("No Stakes", "#f1f5f9", "#64748b", "min-width:86px;")}</div>', 0.0
+                    return f'<div>{_pill("No Stakes", "#f1f5f9", "#64748b", "min-width:162px;")}</div>', 0.0
 
                 def _fmt_h2h_and_streak(tm_a, tm_b):
                     h_g = games[
@@ -2487,7 +2487,7 @@ if active_tab == "Home":
                     })
                 nw_df = pd.DataFrame(nw_rows).sort_values('_tot_swing', ascending=False).drop(columns=['_tot_swing']).reset_index(drop=True)
                 render_html_table(nw_df, left_align_cols=['Matchup'])
-                st.caption("Shows each team's highest-impact win/loss swing across Playoff (PO), First-Round Bye (Bye), or Last Place Game (LPG) odds.")
+                st.caption("Shows each team's highest-impact win/loss swing across Playoffs, First-Round Bye, or Last Place Game odds.")
             else:
                 st.markdown("### Upcoming Matchups")
                 st.info("Regular season schedule complete.")
