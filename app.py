@@ -2157,7 +2157,23 @@ def make_box_link(label, szn, wk, tm):
     t_clean = quote(str(tm).strip())
     return f'<a href="?box_szn={s_clean}&box_wk={w_clean}&box_tm={t_clean}" target="_self" style="color: #2563eb; text-decoration: underline; font-weight: inherit;">{label}</a>'
 
+def make_matchup_link(label, tm_a, tm_b):
+    a_c = quote(str(tm_a).strip())
+    b_c = quote(str(tm_b).strip())
+    return f'<a href="?matchup_a={a_c}&matchup_b={b_c}" target="_self" style="color: #2563eb; text-decoration: underline; font-weight: 600;">{label}</a>'
+
 _qp = st.query_params
+if "matchup_a" in _qp and "matchup_b" in _qp:
+    _ma = str(_qp["matchup_a"]).strip()
+    _mb = str(_qp["matchup_b"]).strip()
+    if _ma in teams:
+        st.session_state["m_team_a"] = _ma
+    if _mb in teams and _mb != _ma:
+        st.session_state["m_team_b"] = _mb
+    st.session_state["main_nav_tab"] = "Matchups"
+    st.query_params.clear()
+    st.rerun()
+
 if "box_szn" in _qp and "box_wk" in _qp and "box_tm" in _qp:
     _target_szn = str(_qp["box_szn"]).strip()
     try:
@@ -2215,6 +2231,9 @@ if not st.session_state.get("_qp_initialized"):
                 "pm": "Playoff Machine",
                 "playoff brackets": "Playoff Brackets",
                 "brackets": "Playoff Brackets",
+                "championships": "Championships",
+                "finals": "Championships",
+                "champs": "Championships",
                 "all time playoff record by team": "All-Time Playoff Record by Team",
                 "playoff record": "All-Time Playoff Record by Team",
                 "records": "All-Time Playoff Record by Team",
@@ -2362,18 +2381,35 @@ if active_tab == "Home":
                     except Exception:
                         return 0.0
 
-                def _fmt_team_swing(tm_name, win_ml, loss_ml, swing_val):
+                def _fmt_team_best_swing(tm_name, item, pfx):
+                    win_ml = item.get(f'{pfx}_Win_ML')
+                    loss_ml = item.get(f'{pfx}_Loss_ML')
+                    po_sw = item.get(f'{pfx}_Swing_Pct')
+                    if po_sw is None:
+                        po_sw = max(0.0, (_ml_to_prob_fallback(win_ml) - _ml_to_prob_fallback(loss_ml)) * 100.0)
+                    po_sw = float(po_sw or 0.0)
+                    bye_sw = float(item.get(f'{pfx}_Bye_Swing_Pct', 0.0) or 0.0)
+                    lp_sw = float(item.get(f'{pfx}_LP_Swing_Pct', 0.0) or 0.0)
+                    bye_locked = bool(item.get(f'{pfx}_Bye_Locked', False))
+                    lp_locked = bool(item.get(f'{pfx}_LP_Locked', False))
+
+                    candidates = [(po_sw, "PO"), (bye_sw, "Bye"), (lp_sw, "LPG")]
+                    best_val, best_lbl = max(candidates, key=lambda x: x[0])
+
+                    if best_val >= 0.5:
+                        return f"{tm_name} +/- {best_val:.0f}% ({best_lbl})", best_val
+                    if bye_locked:
+                        return f"{tm_name} Locked (Bye)", 0.0
+                    if lp_locked:
+                        return f"{tm_name} Locked (LPG)", 0.0
                     s_win = str(win_ml).strip()
                     if s_win == "CLINCHED":
                         return f"{tm_name} Clinched", 0.0
                     if s_win == "ELIM":
                         return f"{tm_name} Elim", 0.0
-                    if swing_val is None:
-                        swing_val = max(0.0, (_ml_to_prob_fallback(win_ml) - _ml_to_prob_fallback(loss_ml)) * 100.0)
-                    swing_val = float(swing_val)
-                    if 0.0 < swing_val < 0.5:
-                        return f"{tm_name} +/- <1%", swing_val
-                    return f"{tm_name} +/- {swing_val:.0f}%", swing_val
+                    if best_val > 0.0:
+                        return f"{tm_name} +/- <1% ({best_lbl})", best_val
+                    return f"{tm_name} No Stakes", 0.0
 
                 def _fmt_h2h_and_streak(tm_a, tm_b):
                     h_g = games[
@@ -2388,13 +2424,10 @@ if active_tab == "Home":
                     ta = int(h_g['T'].sum())
                     t_sfx = f"-{ta}" if ta > 0 else ""
                     if wa > la:
-                        leader = tm_a
                         rec_part = f"{tm_a} {wa}-{la}{t_sfx}"
                     elif la > wa:
-                        leader = tm_b
                         rec_part = f"{tm_b} {la}-{wa}{t_sfx}"
                     else:
-                        leader = None
                         rec_part = f"Tied {wa}-{la}{t_sfx}"
                     res_seq = ['A' if r['W'] == 1 else ('B' if r['L'] == 1 else 'T') for _, r in h_g.iterrows()]
                     last_r = res_seq[-1]
@@ -2407,26 +2440,24 @@ if active_tab == "Home":
                     if last_r == 'T':
                         return f"{rec_part} (T{st_cnt})"
                     st_owner = tm_a if last_r == 'A' else tm_b
-                    if leader == st_owner:
-                        return f"{rec_part} (W{st_cnt})"
                     return f"{rec_part} ({st_owner} W{st_cnt})"
 
                 nw_rows = []
                 for item in next_wk_lev:
                     t1 = item['Team_1']
                     t2 = item['Team_2']
-                    t1_str, s1 = _fmt_team_swing(t1, item.get('Team_1_Win_ML'), item.get('Team_1_Loss_ML'), item.get('Team_1_Swing_Pct'))
-                    t2_str, s2 = _fmt_team_swing(t2, item.get('Team_2_Win_ML'), item.get('Team_2_Loss_ML'), item.get('Team_2_Swing_Pct'))
+                    t1_str, s1 = _fmt_team_best_swing(t1, item, 'Team_1')
+                    t2_str, s2 = _fmt_team_best_swing(t2, item, 'Team_2')
                     nw_rows.append({
                         'Matchup': f"{t1} ({rec_lookup.get(t1, '')}) vs. {t2} ({rec_lookup.get(t2, '')})",
-                        'Playoff Odds Swing': f"{t1_str}  /  {t2_str}",
+                        'Key Odds Swing': f"{t1_str}  /  {t2_str}",
                         'All-Time H2H': _fmt_h2h_and_streak(t1, t2),
                         '_tot_swing': s1 + s2
                     })
                 nw_df = pd.DataFrame(nw_rows).sort_values('_tot_swing', ascending=False).drop(columns=['_tot_swing']).reset_index(drop=True)
-                hl_nw = lambda r: ['font-family: monospace; font-weight: 600;' if c == 'Playoff Odds Swing' else ('font-weight: 600;' if c == 'Matchup' else '') for c in r.index]
+                hl_nw = lambda r: ['font-family: monospace; font-weight: 600;' if c == 'Key Odds Swing' else ('font-weight: 600;' if c == 'Matchup' else '') for c in r.index]
                 render_html_table(nw_df, highlight_fn=hl_nw)
-                st.caption("Swing shows total playoff probability difference between winning vs. losing this matchup.")
+                st.caption("Shows each team's highest-impact win/loss swing across Playoff (PO), First-Round Bye (Bye), or Last Place Game (LPG) odds.")
             else:
                 st.markdown("### Upcoming Matchups")
                 st.info("Regular season schedule complete.")
@@ -2693,7 +2724,7 @@ elif active_tab == "Franchise":
                 bags_fr['Season_Str'] = bags_fr['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
                 bags_fr['Type'] = 'Regular Season'
                 bags_fr['Signed_Margin'] = bags_fr['Actual_Points'] - bags_fr['Opp_Points']
-                _fmt_game_tbl(bags_fr.sort_values(['Actual_Points', 'Season_Num', 'Week_Num'], ascending=[False, False, False]))
+                _fmt_game_tbl(bags_fr.sort_values(['Season_Num', 'Week_Num'], ascending=[False, False]))
         elif fr_rec_sel == "Weekly Last Place Weeks":
             reg_all_lp = games[(games['Game_Type'] == 1) & (games['Season_Num'] >= 2017)].copy()
             reg_all_lp['Season_Str'] = reg_all_lp['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
@@ -2705,7 +2736,7 @@ elif active_tab == "Franchise":
                 lp_fr['Result'] = lp_fr.apply(lambda x: 'W' if x['W'] else ('L' if x['L'] else 'T'), axis=1)
                 lp_fr['Type'] = 'Regular Season'
                 lp_fr['Signed_Margin'] = lp_fr['Actual_Points'] - lp_fr['Opp_Points']
-                _fmt_game_tbl(lp_fr.sort_values(['Actual_Points', 'Season_Num', 'Week_Num'], ascending=[True, False, False]))
+                _fmt_game_tbl(lp_fr.sort_values(['Season_Num', 'Week_Num'], ascending=[False, False]))
         elif fr_rec_sel in ["Highest Scoring Players", "Negative Starters", "Zero-Point Starters"]:
             if box_df.empty:
                 st.info("Box score data not available.")
@@ -2828,7 +2859,7 @@ elif active_tab == "Franchise":
                     break
             active_streak_str = f"{last_res}{st_len}"
             opp_list.append({
-                'Opponent': opp, 'GP': tot_g, 'W': w_cnt, 'L': l_cnt, 'T': t_cnt,
+                'Opponent': make_matchup_link(opp, selected_team, opp), 'GP': tot_g, 'W': w_cnt, 'L': l_cnt, 'T': t_cnt,
                 'Is_Cam': 1 if str(opp).strip().upper() == 'CAM' else 0,
                 'Win_Pct_Raw': wp,
                 'Win %': f"{wp:.3f}".replace("0.", ".", 1) if wp < 1 else f"{wp:.3f}",
@@ -3201,7 +3232,7 @@ elif active_tab == "Matchups":
             h2h[f'{team_a} Top Scorer'] = h2h.apply(lambda r: game_top_map.get((r['Season_Str'], int(r['Week_Num']), str(team_a).strip()), ""), axis=1)
             h2h[f'{team_b} Top Scorer'] = h2h.apply(lambda r: game_top_map.get((r['Season_Str'], int(r['Week_Num']), str(team_b).strip()), ""), axis=1)
             hl = lambda r: ['font-weight: bold;' if (c == col_a and r['Winner'] == team_a) or (c == col_b and r['Winner'] == team_b) else '' for c in r.index]
-            render_html_table(h2h[['Season_Str', 'Week', 'Type', 'Winner', col_a, rk_col_a, col_b, rk_col_b, 'Margin', f'{team_a} Top Scorer', f'{team_b} Top Scorer']].rename(columns={'Season_Str': 'Season'}), hl)
+            render_html_table(h2h[['Season_Str', 'Week', 'Type', 'Winner', col_a, col_b, rk_col_a, rk_col_b, 'Margin', f'{team_a} Top Scorer', f'{team_b} Top Scorer']].rename(columns={'Season_Str': 'Season'}), hl)
 
         elif m_sub_view == "Player & Scoring History":
             if box_df.empty:
@@ -4065,11 +4096,14 @@ elif active_tab == "Records":
     elif rec_type == "Longest Win Streak":
         w_df, _ = get_all_streaks_records(games)
         if not w_df.empty:
-            df = w_df.sort_values(['Length', 'Season'], ascending=[False, False]).head(15).reset_index(drop=True)
-            df = apply_competition_rank(df, 'Length', round_digits=0)
-            df['Regular Season Finish'] = df.apply(lambda r: rs_map.get((str(r['Season']).strip(), str(r['Team']).strip()), ""), axis=1)
-            df['Playoff Outcome'] = df.apply(lambda r: po_map.get((str(r['Season']).strip(), str(r['Team']).strip()), ""), axis=1)
-            render_html_table(df[['Rank', 'Team', 'Season', 'Length', 'Span', 'Regular Season Finish', 'Playoff Outcome']].rename(columns={'Length': 'Streak'}))
+            df = w_df[w_df['Length'] >= 6].sort_values(['Length', 'Season'], ascending=[False, False]).reset_index(drop=True)
+            if not df.empty:
+                df = apply_competition_rank(df, 'Length', round_digits=0)
+                df['Regular Season Finish'] = df.apply(lambda r: rs_map.get((str(r['Season']).strip(), str(r['Team']).strip()), ""), axis=1)
+                df['Playoff Outcome'] = df.apply(lambda r: po_map.get((str(r['Season']).strip(), str(r['Team']).strip()), ""), axis=1)
+                render_html_table(df[['Rank', 'Team', 'Season', 'Length', 'Span', 'Regular Season Finish', 'Playoff Outcome']].rename(columns={'Length': 'Streak'}))
+            else:
+                st.info("No win streaks of 6 or more games on record.")
 
     elif rec_type == "Longest Losing Streak":
         _, l_df = get_all_streaks_records(games)
@@ -4783,7 +4817,7 @@ elif active_tab == "Records":
 elif active_tab == "Playoffs":
     po_view_mode = st.radio(
         "Playoffs View:",
-        ["Playoff Brackets", "Playoff Machine", "All-Time Playoff Record by Team"],
+        ["Playoff Brackets", "Playoff Machine", "Championships", "All-Time Playoff Record by Team"],
         horizontal=True,
         label_visibility="collapsed",
         key="po_tab_view_mode"
@@ -4797,6 +4831,72 @@ elif active_tab == "Playoffs":
     if po_view_mode == "Playoff Machine":
         import playoff_machine
         playoff_machine.render_playoff_machine(games)
+
+    elif po_view_mode == "Championships":
+        st.markdown("### DFFL Championship Finals History")
+        _all_po = games[games['Game_Type'] == 2].copy()
+        if _all_po.empty:
+            st.info("No championship games recorded yet.")
+        else:
+            _pr = _all_po['Playoff_Round'].astype(str).str.strip().str.lower()
+            _fn_all = _all_po[_pr.str.contains('final|champ') & ~_pr.str.contains('quarter|semi')].copy()
+            # Precompute seeds and weekly bag winners (2019+) per season
+            _szn_seed_lkp = {}
+            for _ss, _rgrp in games[games['Game_Type'] == 1].groupby('Season'):
+                _ss_c = str(_ss).replace('.0', '').strip()
+                _st = _rgrp.groupby('Team_Name').agg(W=('W', 'sum'), L=('L', 'sum'), T=('T', 'sum'), PF=('Actual_Points', 'sum')).reset_index()
+                _st['GP'] = _st['W'] + _st['L'] + _st['T']
+                _st['WP'] = (_st['W'] / _st['GP']).fillna(0.0)
+                _st = _st.sort_values(['WP', 'PF'], ascending=[False, False]).reset_index(drop=True)
+                for _si, _sr in _st.iterrows():
+                    _szn_seed_lkp[(_ss_c, str(_sr['Team_Name']).strip())] = _si + 1
+
+            _all_bag_lkp = {}
+            _all_pos_pts = games[games['Actual_Points'] > 0].copy()
+            _all_pos_pts['S_C'] = _all_pos_pts['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+            _all_pos_pts['W_I'] = pd.to_numeric(_all_pos_pts['Week_Num'], errors='coerce').fillna(0).astype(int)
+            for (_sc, _wi), _wg in _all_pos_pts.groupby(['S_C', 'W_I']):
+                if _sc.isdigit() and int(_sc) >= 2019:
+                    _mx = float(_wg['Actual_Points'].max())
+                    _all_bag_lkp[(_sc, int(_wi))] = set(_wg[_wg['Actual_Points'] >= _mx - 1e-6]['Team_Name'].astype(str).str.strip())
+
+            _champ_rows = []
+            _seen_szn = set()
+            for _, _fr in _fn_all.sort_values(['Season_Num', 'Week_Num'], ascending=[False, False]).iterrows():
+                _sc = str(_fr['Season']).replace('.0', '').strip()
+                if _sc in _seen_szn:
+                    continue
+                _t1 = str(_fr['Team_Name']).strip()
+                _t2 = str(_fr['Opponent_Team_Name']).strip()
+                if not _t1 or not _t2 or _t2.upper() == 'BYE':
+                    continue
+                _seen_szn.add(_sc)
+                _wk_i = int(pd.to_numeric(_fr['Week_Num'], errors='coerce') or 0)
+                _p1 = float(_fr['Actual_Points'])
+                _p2 = float(_fr['Opp_Points'])
+                if _p2 > _p1:
+                    _t1, _t2, _p1, _p2 = _t2, _t1, _p2, _p1
+                _s1 = _szn_seed_lkp.get((_sc, _t1))
+                _s2 = _szn_seed_lkp.get((_sc, _t2))
+                _bset = _all_bag_lkp.get((_sc, _wk_i), set())
+                _b1 = " 💰" if _t1 in _bset else ""
+                _b2 = " 💰" if _t2 in _bset else ""
+                _champ_rows.append({
+                    'Season': _sc,
+                    'Week': _wk_i,
+                    'Champion': f"🏆 {_t1}" + (f" (#{_s1})" if _s1 else ""),
+                    'Champ Score': make_box_link(f"{_p1:.1f}", _sc, _wk_i, _t1) + _b1,
+                    'Runner-Up': f"{_t2}" + (f" (#{_s2})" if _s2 else ""),
+                    'Runner-Up Score': make_box_link(f"{_p2:.1f}", _sc, _wk_i, _t2) + _b2,
+                    'Margin': f"{abs(_p1 - _p2):.1f}",
+                    'Champ Top Scorer': game_top_map.get((_sc, _wk_i, _t1), ""),
+                    'Runner-Up Top Scorer': game_top_map.get((_sc, _wk_i, _t2), ""),
+                })
+            if _champ_rows:
+                hl_ch = lambda r: ['font-weight: 700;' if c in ('Champion', 'Champ Score') else '' for c in r.index]
+                render_html_table(pd.DataFrame(_champ_rows), highlight_fn=hl_ch)
+            else:
+                st.info("No championship games recorded yet.")
 
     elif po_view_mode == "Playoff Brackets":
         c_po1, c_po2 = st.columns([1.5, 3.5])
@@ -5016,6 +5116,24 @@ elif active_tab == "Playoffs":
 
             cols_html = []
 
+            def _non_po_bag_card(rwk):
+                if not _po_bag_era:
+                    return ""
+                _in_brk = _po_rendered_by_wk.get(rwk, set())
+                _ext = [(t, p) for t, p in _wk_bag_winners.get(rwk, []) if t not in _in_brk]
+                if not _ext:
+                    return ""
+                _rows_h = "".join([
+                    f'<div class="dffl-team-row" style="padding: 6px 10px; font-weight:700;">'
+                    f'<span>{_btm}</span><span>{make_box_link(f"{_bpts:.1f}", szn_clean, rwk, _btm)} 💰</span></div>'
+                    for _btm, _bpts in _ext
+                ])
+                return (
+                    f'<div class="dffl-match-card" style="border-color: #eab308;">'
+                    f'<div class="dffl-match-sub" style="background:#fefce8; color:#854d0e;">💰 Non-Playoff Bag &bull; Week {rwk}</div>'
+                    f'{_rows_h}</div>'
+                )
+
             # Column 1: Quarterfinals (if 6-team playoff era)
             if qf_list:
                 _qf_wk = int(qf_list[0]['wk'])
@@ -5047,6 +5165,9 @@ elif active_tab == "Playoffs":
                         f'<div class="dffl-team-row" style="border:none; padding: 6px 4px; font-weight:700;">'
                         f'<span><span class="dffl-seed-badge">#2</span>{t_b2} ({rec_map.get(t_b2, "")})</span><span>{_b2_right}</span></div></div>'
                     )
+                _qf_bag_c = _non_po_bag_card(_qf_wk)
+                if _qf_bag_c:
+                    qf_cards.append(_qf_bag_c)
                 cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Quarterfinals</div>{"".join(qf_cards)}</div>')
 
             # Column 2: Semifinals
@@ -5058,6 +5179,9 @@ elif active_tab == "Playoffs":
                 for idx_s, ms in enumerate(sf_list):
                     _po_rendered_by_wk[_sf_wk].update([ms['t1'], ms['t2']])
                     sf_cards.append(_render_card_html(ms, f"Semifinal {idx_s + 1}"))
+                _sf_bag_c = _non_po_bag_card(_sf_wk)
+                if _sf_bag_c:
+                    sf_cards.append(_sf_bag_c)
                 cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Semifinals</div>{"".join(sf_cards)}</div>')
 
             # Column 3: Finals + Champion Banner
@@ -5079,30 +5203,12 @@ elif active_tab == "Playoffs":
                         f'<div style="font-size:22px; font-weight:900; color:#111827; margin-top:4px;">🏆 {champ_tm}{sd_str}</div>'
                         f'</div>'
                     )
+                _fn_bag_c = _non_po_bag_card(_fn_wk)
+                if _fn_bag_c:
+                    fn_cards.append(_fn_bag_c)
                 cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Championship Finals</div>{"".join(fn_cards)}</div>')
 
             st.markdown(f'<div class="dffl-brk-grid">{"".join(cols_html)}</div>', unsafe_allow_html=True)
-
-            # Non-playoff Weekly Bag Winners box (2019+)
-            if _po_bag_era and _round_weeks:
-                _ext_bag_rows = []
-                for _rlbl, _rwk in _round_weeks:
-                    _in_brk = _po_rendered_by_wk.get(_rwk, set())
-                    for _btm, _bpts in _wk_bag_winners.get(_rwk, []):
-                        if _btm not in _in_brk:
-                            _blnk = make_box_link(f"{_bpts:.1f}", szn_clean, _rwk, _btm)
-                            _ext_bag_rows.append(
-                                f'<div class="dffl-team-row" style="padding: 6px 12px;">'
-                                f'<span><strong>{_rlbl} (Week {_rwk}):</strong> {_btm}</span>'
-                                f'<span>{_blnk} 💰</span></div>'
-                            )
-                if _ext_bag_rows:
-                    st.markdown(
-                        f'<div class="dffl-match-card" style="max-width: 460px; margin-top: 8px; border-color: #eab308;">'
-                        f'<div class="dffl-match-sub" style="background:#fefce8; color:#854d0e;">💰 Non-Playoff Weekly Bag Winners</div>'
-                        f'{"".join(_ext_bag_rows)}</div>',
-                        unsafe_allow_html=True
-                    )
 
             # Only show Last Place Game for 2026+ (no historical consolation/placement games)
             if szn_clean.isdigit() and int(szn_clean) >= 2026 and not cons_games.empty:

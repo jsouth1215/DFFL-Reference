@@ -416,6 +416,8 @@ def run_playoff_odds_simulation(
     next_wk_leverage = []
     if n_rem_games > 0 and next_wk_num <= reg_total_wks:
         po_hit_mat = (ranks_mat <= playoff_spots)
+        bye_hit_mat = (ranks_mat <= 2)
+        lpg_hit_mat = (ranks_mat >= max(1, ranks_mat.shape[1] - 1))
         for g_idx, (wk_val, t1_name, t2_name) in enumerate(valid_rem):
             if int(wk_val) != next_wk_num:
                 continue
@@ -429,6 +431,16 @@ def run_playoff_odds_simulation(
             p_t2_win = float(np.mean(po_hit_mat[t2_win_mask, i2])) if np.any(t2_win_mask) else float(po_probs[i2])
             p_t2_loss = float(np.mean(po_hit_mat[t1_win_mask, i2])) if np.any(t1_win_mask) else float(po_probs[i2])
 
+            b_t1_win = float(np.mean(bye_hit_mat[t1_win_mask, i1])) if np.any(t1_win_mask) else 0.0
+            b_t1_loss = float(np.mean(bye_hit_mat[t2_win_mask, i1])) if np.any(t2_win_mask) else 0.0
+            b_t2_win = float(np.mean(bye_hit_mat[t2_win_mask, i2])) if np.any(t2_win_mask) else 0.0
+            b_t2_loss = float(np.mean(bye_hit_mat[t1_win_mask, i2])) if np.any(t1_win_mask) else 0.0
+
+            lp_t1_win = float(np.mean(lpg_hit_mat[t1_win_mask, i1])) if np.any(t1_win_mask) else 0.0
+            lp_t1_loss = float(np.mean(lpg_hit_mat[t2_win_mask, i1])) if np.any(t2_win_mask) else 0.0
+            lp_t2_win = float(np.mean(lpg_hit_mat[t2_win_mask, i2])) if np.any(t2_win_mask) else 0.0
+            lp_t2_loss = float(np.mean(lpg_hit_mat[t1_win_mask, i2])) if np.any(t1_win_mask) else 0.0
+
             next_wk_leverage.append({
                 "Week": next_wk_num,
                 "Team_1": t1_name,
@@ -438,6 +450,10 @@ def run_playoff_odds_simulation(
                 "Team_1_Win_Prob": float(p_t1_win),
                 "Team_1_Loss_Prob": float(p_t1_loss),
                 "Team_1_Swing_Pct": 0.0 if (clinched_playoffs[i1] or elim_playoffs[i1]) else max(0.0, (p_t1_win - p_t1_loss) * 100.0),
+                "Team_1_Bye_Swing_Pct": max(0.0, (b_t1_win - b_t1_loss) * 100.0),
+                "Team_1_LP_Swing_Pct": max(0.0, (lp_t1_loss - lp_t1_win) * 100.0),
+                "Team_1_Bye_Locked": bool(b_t1_win >= 0.9999 and b_t1_loss >= 0.9999),
+                "Team_1_LP_Locked": bool(lp_t1_win >= 0.9999 and lp_t1_loss >= 0.9999),
                 "Team_2": t2_name,
                 "Team_2_Current_ML": prob_to_moneyline(po_probs[i2], clinched_playoffs[i2], elim_playoffs[i2]),
                 "Team_2_Win_ML": "CLINCHED" if clinched_playoffs[i2] else ("ELIM" if elim_playoffs[i2] else prob_to_moneyline(p_t2_win, p_t2_win >= 0.9999 and clinched_playoffs[i2], False)),
@@ -445,6 +461,10 @@ def run_playoff_odds_simulation(
                 "Team_2_Win_Prob": float(p_t2_win),
                 "Team_2_Loss_Prob": float(p_t2_loss),
                 "Team_2_Swing_Pct": 0.0 if (clinched_playoffs[i2] or elim_playoffs[i2]) else max(0.0, (p_t2_win - p_t2_loss) * 100.0),
+                "Team_2_Bye_Swing_Pct": max(0.0, (b_t2_win - b_t2_loss) * 100.0),
+                "Team_2_LP_Swing_Pct": max(0.0, (lp_t2_loss - lp_t2_win) * 100.0),
+                "Team_2_Bye_Locked": bool(b_t2_win >= 0.9999 and b_t2_loss >= 0.9999),
+                "Team_2_LP_Locked": bool(lp_t2_win >= 0.9999 and lp_t2_loss >= 0.9999),
             })
 
     rows = []

@@ -737,25 +737,85 @@ def render(box_df=None):
 
     # ================= VIEW 6: FULL TRANSACTION SEARCH =================
     elif tx_view == "Full Transaction Search":
-        c1, c2, c3 = st.columns(3)
+        c1, c2, c3, c4 = st.columns([1.1, 1.2, 1.5, 1.1])
         s_szn = c1.selectbox("Season:", ["All Seasons"] + [str(s) for s in seasons_avail], key="fs_szn")
         s_mgr = c2.selectbox("Manager:", ["All Managers"] + managers_list, key="fs_mgr")
         s_player = c3.text_input("Search Player Name:", "", key="fs_pl")
+        s_type = c4.selectbox("Type:", ["All Types", "Trades Only", "Waivers & Free Agents"], key="fs_type")
 
-        sub = exec_df[exec_df['Action'].isin(['ADD', 'DROP', 'TRADE'])].copy()
+        sub = exec_df[
+            exec_df['Action'].isin(['ADD', 'DROP', 'TRADE', 'TRADE_ACCEPT']) |
+            exec_df['Type'].astype(str).str.contains('TRADE', case=False, na=False)
+        ].copy()
+        sub.loc[sub['Type'].astype(str).str.contains('TRADE', case=False, na=False), 'Type'] = 'TRADE'
+        sub.loc[sub['Type'] == 'TRADE', 'Action'] = 'TRADE'
+
+        # Also include Roster Diff / inferred trades from trades_df that aren't in ESPN API exec_df
+        if not trades_df.empty and 'Source' in trades_df.columns:
+            rd_trades = trades_df[trades_df['Source'].astype(str).str.contains('Roster Diff', case=False, na=False)].copy()
+            extra_tr = []
+            for _, tr in rd_trades.iterrows():
+                m1, m2 = str(tr.get('Manager 1', '')).strip(), str(tr.get('Manager 2', '')).strip()
+                r1, r2 = str(tr.get('Manager 1 Receives', '')).strip(), str(tr.get('Manager 2 Receives', '')).strip()
+                tr_szn = int(pd.to_numeric(tr.get('Season', 0), errors='coerce') or 0)
+                tr_wk = int(pd.to_numeric(tr.get('Week', 0), errors='coerce') or 0)
+                tr_dt = str(tr.get('Date', '')).strip()
+                if r1:
+                    extra_tr.append({
+                        'Season': tr_szn, 'Week': tr_wk, 'Date': tr_dt,
+                        'Initiating_Team': f"{m1} / {m2}", 'Type': 'TRADE', 'Action': 'TRADE',
+                        'Player': r1, 'Position': '-', 'From_Team': m2, 'To_Team': m1, 'Bid_Amount': 0
+                    })
+                if r2:
+                    extra_tr.append({
+                        'Season': tr_szn, 'Week': tr_wk, 'Date': tr_dt,
+                        'Initiating_Team': f"{m1} / {m2}", 'Type': 'TRADE', 'Action': 'TRADE',
+                        'Player': r2, 'Position': '-', 'From_Team': m1, 'To_Team': m2, 'Bid_Amount': 0
+                    })
+            if extra_tr:
+                sub = pd.concat([sub, pd.DataFrame(extra_tr)], ignore_index=True)
+
+        sub['Season_Num'] = pd.to_numeric(sub['Season'], errors='coerce').fillna(0).astype(int)
+        sub['Week_Num'] = pd.to_numeric(sub['Week'], errors='coerce').fillna(0).astype(int)
+        sub['Date_Sort'] = pd.to_datetime(sub['Date'], errors='coerce')
+
         if s_szn != "All Seasons":
-            sub = sub[sub['Season'] == int(s_szn)]
+            sub = sub[sub['Season_Num'] == int(s_szn)]
         if s_mgr != "All Managers":
-            sub = sub[(sub['Initiating_Team'] == s_mgr) | (sub['From_Team'] == s_mgr) | (sub['To_Team'] == s_mgr)]
+            sub = sub[
+                sub['Initiating_Team'].astype(str).str.contains(s_mgr, case=False, na=False) |
+                (sub['From_Team'].astype(str).str.strip() == s_mgr) |
+                (sub['To_Team'].astype(str).str.strip() == s_mgr)
+            ]
         if s_player.strip():
-            sub = sub[sub['Player'].str.contains(s_player.strip(), case=False, na=False)]
+            sub = sub[sub['Player'].astype(str).str.contains(s_player.strip(), case=False, na=False)]
+        if s_type == "Trades Only":
+            sub = sub[sub['Type'] == 'TRADE']
+        elif s_type == "Waivers & Free Agents":
+            sub = sub[sub['Type'] != 'TRADE']
+
+        # Sort most recent first (Season desc, Week desc, parsed Date desc)
+        sub = sub.sort_values(
+            ['Season_Num', 'Week_Num', 'Date_Sort'],
+            ascending=[False, False, False],
+            na_position='last'
+        ).reset_index(drop=True)
 
         sub['FAAB Bid'] = sub.apply(
-            lambda r: f"${int(r['Bid_Amount'])}" if (int(r['Season']) >= 2026 and r['Type'] == 'WAIVER' and r['Action'] == 'ADD') else "-",
+            lambda r: f"${int(r['Bid_Amount'])}" if (int(r['Season_Num']) >= 2026 and r['Type'] == 'WAIVER' and r['Action'] == 'ADD') else "-",
             axis=1
         )
-        disp = sub[['Season', 'Week', 'Date', 'Initiating_Team', 'Type', 'Action', 'Player', 'Position', 'From_Team', 'To_Team', 'FAAB Bid']].head(200).rename(
-            columns={'Initiating_Team': 'Manager', 'Position': 'Pos', 'From_Team': 'From', 'To_Team': 'To'}
+        total_matches = len(sub)
+        show_limit = 500 if s_szn == "All Seasons" and not s_player.strip() and s_mgr == "All Managers" else total_matches
+        show_all = False
+        if total_matches > show_limit:
+            show_all = st.checkbox(f"Show all {total_matches:,} matching transactions (currently showing most recent {show_limit:,})", value=False, key="fs_show_all")
+        else:
+            st.caption(f"Showing all **{total_matches:,}** matching transactions (most recent first).")
+
+        sub_out = sub if show_all else sub.head(show_limit)
+        disp = sub_out[['Season_Num', 'Week_Num', 'Date', 'Initiating_Team', 'Type', 'Action', 'Player', 'Position', 'From_Team', 'To_Team', 'FAAB Bid']].rename(
+            columns={'Season_Num': 'Season', 'Week_Num': 'Week', 'Initiating_Team': 'Manager', 'Position': 'Pos', 'From_Team': 'From', 'To_Team': 'To'}
         )
         render_table(disp, left_align_cols=['Player'])
         
