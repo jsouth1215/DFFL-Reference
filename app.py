@@ -802,6 +802,8 @@ def display_box_score(b_season, b_week, b_team, box_df, games):
         pts_c = 'Actual_Points' if 'Actual_Points' in df.columns else 'Points'
         nfl_c = next((c for c in ['Pro_Team', 'NFL_Team', 'ProTeam', 'NFL', 'Team_Abbrev', 'Team_Abbr', 'Pro_Team_Abbrev', 'Pro Team', 'NFL Team'] if c in df.columns), None)
         df['NFL Team'] = df[nfl_c].fillna('').astype(str).str.strip() if nfl_c else ""
+        opp_c = next((c for c in ['NFL_Opponent', 'Opponent', 'NFL_Opp', 'Pro_Opp'] if c in df.columns), None)
+        df['Opp'] = df[opp_c].fillna('').astype(str).str.strip().replace({'nan': '', 'None': ''}) if opp_c else ""
 
         def find_sc(cands, fallback_kws=None, fallback_exclude=None):
             for cand in cands:
@@ -871,11 +873,11 @@ def display_box_score(b_season, b_week, b_team, box_df, games):
         starters = df[~is_bench].sort_values(['sort_val', pts_c], ascending=[True, False]).copy()
         bench = df[is_bench].sort_values(pts_c, ascending=False).copy()
 
-        cols = [name_c, 'NFL Team', slot_c, pts_c, 'Stats']
-        s_disp = starters[cols].rename(columns={name_c: 'Player', slot_c: 'Slot', pts_c: 'Pts'})
-        b_disp = bench[cols].rename(columns={name_c: 'Player', slot_c: 'Slot', pts_c: 'Pts'})
+        cols = [slot_c, name_c, 'NFL Team', 'Opp', pts_c, 'Stats']
+        s_disp = starters[cols].rename(columns={slot_c: 'Slot', name_c: 'Player', pts_c: 'Pts'})
+        b_disp = bench[cols].rename(columns={slot_c: 'Slot', name_c: 'Player', pts_c: 'Pts'})
         if not s_disp.empty:
-            tot = pd.DataFrame([{'Player': 'TOTAL', 'NFL Team': '', 'Slot': '', 'Pts': s_disp['Pts'].sum(), 'Stats': ''}])
+            tot = pd.DataFrame([{'Slot': '', 'Player': 'TOTAL', 'NFL Team': '', 'Opp': '', 'Pts': s_disp['Pts'].sum(), 'Stats': ''}])
             s_disp = pd.concat([s_disp, tot], ignore_index=True)
         s_disp['Pts'] = s_disp['Pts'].apply(lambda x: f"{float(x):.1f}" if pd.notnull(x) and x != '' else "")
         b_disp['Pts'] = b_disp['Pts'].apply(lambda x: f"{float(x):.1f}" if pd.notnull(x) and x != '' else "")
@@ -899,6 +901,95 @@ def display_box_score(b_season, b_week, b_team, box_df, games):
             if not o_bench.empty:
                 st.markdown("**Bench**")
                 render_html_table(o_bench, left_align_cols=['Stats'])
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_age_records(_box_df, _games, _cache_key=0):
+    if _box_df.empty or 'Date_of_Birth' not in _box_df.columns or 'Game_Date' not in _box_df.columns:
+        return pd.DataFrame(), pd.DataFrame()
+
+    slot_c = 'Slot' if 'Slot' in _box_df.columns else ('Lineup_Slot' if 'Lineup_Slot' in _box_df.columns else 'Position')
+    name_c = 'Player_Name' if 'Player_Name' in _box_df.columns else 'Player'
+    pts_c = 'Actual_Points' if 'Actual_Points' in _box_df.columns else 'Points'
+    pos_c = 'Position' if 'Position' in _box_df.columns else ('Pos' if 'Pos' in _box_df.columns else slot_c)
+
+    b = _box_df.copy()
+    b['Season_Str'] = b['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+    b['Week_Num'] = pd.to_numeric(b['Week'], errors='coerce').fillna(0).astype(int)
+    b['Team_Str'] = b['Team_Name'].astype(str).str.strip()
+    b['Pts_Num'] = pd.to_numeric(b[pts_c], errors='coerce').fillna(0.0)
+    b['Pos_Clean'] = b[pos_c].astype(str).str.strip().str.upper()
+
+    # Exclude bench, IR, and D/ST
+    is_starter = ~b[slot_c].astype(str).str.strip().str.upper().isin(['BE', 'IR', 'BENCH'])
+    is_not_dst = ~b['Pos_Clean'].isin(['D/ST', 'DST', 'DEF', 'DP'])
+    b = b[is_starter & is_not_dst].copy()
+
+    # Keep eligible competitive games (Regular Season, Playoffs, Playoff Byes)
+    el_g = _games[_games['Game_Type'].isin([1, 2, 4])][
+        ['Season', 'Week_Num', 'Team_Name', 'Opponent_Team_Name', 'Game_Type', 'Actual_Points', 'Opp_Points', 'W', 'L', 'T']
+    ].drop_duplicates(subset=['Season', 'Week_Num', 'Team_Name']).copy()
+    el_g['Season_Str'] = el_g['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+    el_g['Team_Str'] = el_g['Team_Name'].astype(str).str.strip()
+    el_g = el_g.rename(columns={'Actual_Points': 'Team_Pts', 'Opponent_Team_Name': 'Opp_Mgr'})
+
+    m = pd.merge(
+        b[['Season_Str', 'Week_Num', 'Team_Str', name_c, 'Pos_Clean', 'Pts_Num', 'Date_of_Birth', 'Game_Date']],
+        el_g[['Season_Str', 'Week_Num', 'Team_Str', 'Opp_Mgr', 'Game_Type', 'Team_Pts', 'Opp_Points', 'W', 'L', 'T']],
+        on=['Season_Str', 'Week_Num', 'Team_Str'],
+        how='inner'
+    )
+    if m.empty:
+        return pd.DataFrame(), pd.DataFrame()
+
+    gd = pd.to_datetime(m['Game_Date'], errors='coerce')
+    dob = pd.to_datetime(m['Date_of_Birth'], errors='coerce')
+    m['Age_Days'] = (gd - dob).dt.days
+    m = m[m['Age_Days'].notna() & (m['Age_Days'] > 6500) & (m['Age_Days'] < 22000)].copy()
+    if m.empty:
+        return pd.DataFrame(), pd.DataFrame()
+
+    m['Age_Yrs'] = m['Age_Days'] / 365.25
+    m['Season_Num'] = pd.to_numeric(m['Season_Str'], errors='coerce').fillna(0).astype(int)
+    m['Game_Date_Str'] = gd.loc[m.index].dt.strftime('%Y-%m-%d')
+    m['DOB_Str'] = dob.loc[m.index].dt.strftime('%Y-%m-%d')
+    m['Type'] = m['Game_Type'].map({1: 'Regular Season', 2: 'Playoffs', 4: 'Playoff Bye'}).fillna('Other')
+    m['Result'] = m.apply(lambda r: 'W' if r['W'] == 1 else ('L' if r['L'] == 1 else ('BYE' if r['Game_Type'] == 4 else 'T')), axis=1)
+
+    def _fmt_age_yd(days_val):
+        d = int(round(days_val))
+        yrs = int(d // 365.25)
+        rem = max(0, int(round(d - yrs * 365.25)))
+        return f"{yrs}y {rem}d"
+
+    m['Age_Display'] = m['Age_Days'].apply(_fmt_age_yd)
+    m = m.rename(columns={name_c: 'Player', 'Pos_Clean': 'Pos', 'Team_Str': 'Team'})
+
+    # Lineup-level average age (D/ST already excluded; require >= 6 valid starters)
+    grp_rows = []
+    for (szn_s, wk_i, tm_s), g in m.groupby(['Season_Str', 'Week_Num', 'Team']):
+        if len(g) < 6:
+            continue
+        r0 = g.iloc[0]
+        idx_old = g['Age_Days'].idxmax()
+        idx_yng = g['Age_Days'].idxmin()
+        old_r = g.loc[idx_old]
+        yng_r = g.loc[idx_yng]
+        grp_rows.append({
+            'Season_Str': szn_s,
+            'Season_Num': int(r0['Season_Num']),
+            'Week_Num': int(wk_i),
+            'Team': tm_s,
+            'Type': r0['Type'],
+            'Opp_Mgr': r0['Opp_Mgr'],
+            'Result': r0['Result'],
+            'Team_Pts': float(r0['Team_Pts']),
+            'Starters_Count': int(len(g)),
+            'Avg_Age_Yrs': float(g['Age_Yrs'].mean()),
+            'Oldest_Starter': f"{old_r['Player']} ({old_r['Age_Yrs']:.1f})",
+            'Youngest_Starter': f"{yng_r['Player']} ({yng_r['Age_Yrs']:.1f})",
+        })
+    lineup_df = pd.DataFrame(grp_rows)
+    return m, lineup_df
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def get_drafted_never_dropped_never_started(_box_df, _games, include_active=False):
@@ -2709,7 +2800,8 @@ elif active_tab == "Franchise":
                 "Weekly Bag Weeks",
                 "Weekly Last Place Weeks",
                 "Negative Starters",
-                "Zero-Point Starters"
+                "Zero-Point Starters",
+                "Age Records"
             ],
             horizontal=True,
             key="fran_indiv_rec_sel"
@@ -2866,6 +2958,44 @@ elif active_tab == "Franchise":
                             columns={name_c: 'Player', pos_c: 'Pos', 'Season_Str': 'Season', 'Week_Num': 'Week', 'Opponent_Team_Name': 'Opponent'}
                         )
                         render_html_table(disp_n)
+        elif fr_rec_sel == "Age Records":
+            age_p_df, age_l_df = get_age_records(box_df, games, len(box_df))
+            st.caption("Calculated from exact player DOB on NFL game date (2019–present; D/ST excluded from lineup averages).")
+            fr_age_mode = st.radio(
+                "Age Category:",
+                ["Oldest Players Started", "Youngest Players Started", "Oldest Avg Starting Lineups", "Youngest Avg Starting Lineups"],
+                horizontal=True,
+                key="fr_age_mode_sel"
+            )
+            if fr_age_mode in ["Oldest Players Started", "Youngest Players Started"]:
+                fp = age_p_df[age_p_df['Team'] == selected_team].copy() if not age_p_df.empty else pd.DataFrame()
+                if fp.empty:
+                    st.info("No player age records available for this manager.")
+                else:
+                    is_old = fr_age_mode.startswith("Oldest")
+                    fp = fp.sort_values(['Age_Days', 'Season_Num', 'Week_Num'], ascending=[not is_old, False, False])
+                    fp = fp.drop_duplicates(subset=['Player'], keep='first').head(10).reset_index(drop=True)
+                    fp['Rank'] = fp.index + 1
+                    fp['Age'] = fp.apply(lambda r: f"{r['Age_Yrs']:.2f} ({r['Age_Display']})", axis=1)
+                    fp['Pts'] = fp.apply(lambda r: make_box_link(f"{float(r['Pts_Num']):.1f}", r['Season_Str'], r['Week_Num'], selected_team), axis=1)
+                    disp_fa = fp[['Rank', 'Player', 'Pos', 'Age', 'Season_Str', 'Week_Num', 'Type', 'Result', 'Pts']].rename(
+                        columns={'Season_Str': 'Season', 'Week_Num': 'Week'}
+                    )
+                    render_html_table(disp_fa, left_align_cols=['Player'])
+            else:
+                fl = age_l_df[age_l_df['Team'] == selected_team].copy() if not age_l_df.empty else pd.DataFrame()
+                if fl.empty:
+                    st.info("No lineup age records available for this manager.")
+                else:
+                    is_old = fr_age_mode.startswith("Oldest")
+                    fl = fl.sort_values(['Avg_Age_Yrs', 'Season_Num', 'Week_Num'], ascending=[not is_old, False, False]).head(10).reset_index(drop=True)
+                    fl['Rank'] = fl.index + 1
+                    fl['Avg Age'] = fl['Avg_Age_Yrs'].apply(lambda x: f"{x:.2f} yrs")
+                    fl['Score'] = fl.apply(lambda r: make_box_link(f"{float(r['Team_Pts']):.1f}", r['Season_Str'], r['Week_Num'], selected_team), axis=1)
+                    disp_fl = fl[['Rank', 'Season_Str', 'Week_Num', 'Type', 'Avg Age', 'Oldest_Starter', 'Youngest_Starter', 'Result', 'Score']].rename(
+                        columns={'Season_Str': 'Season', 'Week_Num': 'Week', 'Oldest_Starter': 'Oldest Starter', 'Youngest_Starter': 'Youngest Starter'}
+                    )
+                    render_html_table(disp_fl, left_align_cols=['Oldest Starter', 'Youngest Starter'])
 
     elif fran_view == "Head-to-Head vs. All Opponents":
         st.write("### Head-to-Head vs. All Opponents")
@@ -3609,12 +3739,14 @@ elif active_tab == "Records":
             "QB + Pass Catcher Stacks",
             "Single-Team Lineup Highs",
             "Situational Lineup Records",
-            "Roster & Starter Milestones"
+            "Roster & Starter Milestones",
+            "Age Records (Players & Lineups)"
         ],
         "League-Wide & Matrices": [
             "League-Wide Weekly Scoring Records",
             "Positional Scoring by Team (Season / All-Time)",
             "Weekly Scoring Rank Heatmap",
+            "Most & Least Used NFL Teams by Manager",
             "NFL Franchise Usage Matrix (12 Teams x 32 NFL Teams)",
             "Head-to-Head Record Matrix"
         ]
@@ -4600,6 +4732,144 @@ elif active_tab == "Records":
             render_html_table(table_disp, left_align_cols=['NFL Team'], highlight_fn=hl_tot)
         else:
             st.info("No starter data found for the selected season.")
+
+    elif rec_type == "Most & Least Used NFL Teams by Manager":
+        st.write("### Most & Least Used NFL Teams by Manager")
+        st.caption("Each manager's most relied-upon and most avoided NFL franchises across all 32 teams (Starters in Regular Season & Playoffs).")
+
+        c1, c2 = st.columns([1.5, 2])
+        with c1:
+            sel_ml_szn = st.selectbox("Season:", ["All-Time"] + seasons_list, key="nfl_ml_szn")
+        with c2:
+            sel_ml_met = st.radio("Metric:", ["Total Starts", "Total Fantasy Points"], horizontal=True, key="nfl_ml_met")
+
+        slot_c = 'Slot' if 'Slot' in box_df.columns else ('Lineup_Slot' if 'Lineup_Slot' in box_df.columns else 'Position')
+        name_c = 'Player_Name' if 'Player_Name' in box_df.columns else 'Player'
+        pts_c = 'Actual_Points' if 'Actual_Points' in box_df.columns else 'Points'
+        nfl_c = next((c for c in ['Pro_Team', 'NFL_Team', 'ProTeam', 'NFL', 'Team_Abbrev', 'Team_Abbr', 'Pro_Team_Abbrev', 'Pro Team', 'NFL Team'] if c in box_df.columns), None)
+
+        b_ml = box_df.copy()
+        b_ml['Season_Str'] = b_ml['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+        b_ml['Week_Num'] = pd.to_numeric(b_ml['Week'], errors='coerce').fillna(0).astype(int)
+        b_ml['Team_Str'] = b_ml['Team_Name'].astype(str).str.strip()
+        b_ml['NFL_Clean'] = b_ml[nfl_c].fillna('').astype(str).str.strip().str.upper() if nfl_c else ""
+        b_ml['Pts_Num'] = pd.to_numeric(b_ml[pts_c], errors='coerce').fillna(0.0)
+
+        st_ml = b_ml[~b_ml[slot_c].astype(str).str.strip().str.upper().isin(['BE', 'IR', 'BENCH'])].copy()
+        el_ml = games[games['Game_Type'].isin([1, 2, 4]) & (games['Team_Name'].str.upper() != 'CAM')][['Season', 'Week', 'Team_Name']].drop_duplicates()
+        el_ml['Season_Str'] = el_ml['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+        el_ml['Week_Num'] = pd.to_numeric(el_ml['Week'], errors='coerce').fillna(0).astype(int)
+        el_ml['Team_Str'] = el_ml['Team_Name'].astype(str).str.strip()
+
+        m_ml = pd.merge(st_ml, el_ml[['Season_Str', 'Week_Num', 'Team_Str']], on=['Season_Str', 'Week_Num', 'Team_Str'], how='inner')
+        if sel_ml_szn != "All-Time":
+            m_ml = m_ml[m_ml['Season_Str'] == str(sel_ml_szn)]
+
+        def _map_ml_nfl(row):
+            abbr = row['NFL_Clean']
+            if abbr in NFL_ABBR_TO_FULL:
+                return NFL_ABBR_TO_FULL[abbr]
+            p_str = str(row[name_c]).upper()
+            for full_name, nicks, abbrs in NFL_32_DEFENSES:
+                if abbr in abbrs or any(nick in p_str for nick in nicks):
+                    return full_name
+            return None
+
+        m_ml['Mapped_NFL_Team'] = m_ml.apply(_map_ml_nfl, axis=1)
+        v_ml = m_ml[m_ml['Mapped_NFL_Team'].notnull()].copy()
+
+        if v_ml.empty:
+            st.info("No starter data found for the selected season.")
+        else:
+            agg_ml = v_ml.groupby(['Mapped_NFL_Team', 'Team_Str']).agg(
+                Starts=('Pts_Num', 'count'),
+                Points=('Pts_Num', 'sum')
+            ).reset_index()
+            is_pts = (sel_ml_met == "Total Fantasy Points")
+            val_c = 'Points' if is_pts else 'Starts'
+            piv = agg_ml.pivot(index='Mapped_NFL_Team', columns='Team_Str', values=val_c).fillna(0.0)
+            piv = piv.reindex(ALL_32_NFL_TEAMS, fill_value=0.0)
+
+            def _fmt_val(v):
+                return f"{float(v):,.1f} pts" if is_pts else f"{int(round(v)):,} starts"
+
+            def _fmt_ties(s_sub, val_num):
+                nms = sorted(s_sub.index.tolist())
+                if len(nms) == 1:
+                    return f"{nms[0]} ({_fmt_val(val_num)})"
+                if len(nms) <= 3:
+                    return f"{', '.join(nms)} ({_fmt_val(val_num)})"
+                return f"{len(nms)} teams tied ({_fmt_val(val_num)}): {', '.join(nms[:3])}..."
+
+            sum_rows = []
+            for tm in sorted(teams_no_cam):
+                if tm not in piv.columns:
+                    continue
+                ser = piv[tm]
+                max_v = float(ser.max())
+                min_v = float(ser.min())
+                most_str = _fmt_ties(ser[ser >= max_v - 1e-6], max_v)
+                rem_ser = ser[ser < max_v - 1e-6]
+                if not rem_ser.empty:
+                    sec_v = float(rem_ser.max())
+                    sec_str = _fmt_ties(rem_ser[rem_ser >= sec_v - 1e-6], sec_v)
+                else:
+                    sec_str = "-"
+                least_str = _fmt_ties(ser[ser <= min_v + 1e-6], min_v)
+                sum_rows.append({
+                    'Manager': tm,
+                    'Most Used NFL Team': most_str,
+                    '2nd Most Used': sec_str,
+                    'Least Used NFL Team': least_str,
+                    '_sort': max_v
+                })
+            ml_df = pd.DataFrame(sum_rows).sort_values('_sort', ascending=False).drop(columns=['_sort']).reset_index(drop=True)
+            render_html_table(ml_df, left_align_cols=['Manager', 'Most Used NFL Team', '2nd Most Used', 'Least Used NFL Team'])
+
+    elif rec_type == "Age Records (Players & Lineups)":
+        st.write("### Age Records (Players & Starting Lineups)")
+        st.caption("Exact player age calculated from DOB on NFL game date (2019–present). D/ST is excluded from average starting lineup age.")
+        age_p_df, age_l_df = get_age_records(box_df, games, len(box_df))
+
+        c_a1, c_a2 = st.columns([2.5, 1.5])
+        with c_a1:
+            age_sub = st.radio(
+                "View:",
+                ["Oldest Players Started", "Youngest Players Started", "Oldest Avg Starting Lineups", "Youngest Avg Starting Lineups"],
+                horizontal=True,
+                key="rec_age_sub"
+            )
+        if age_sub in ["Oldest Players Started", "Youngest Players Started"]:
+            with c_a2:
+                age_dedup = st.radio("Player Listing:", ["Unique Players", "All Starts"], horizontal=True, key="rec_age_dedup")
+            if age_p_df.empty:
+                st.info("No player age records available.")
+            else:
+                is_old = age_sub.startswith("Oldest")
+                df_a = age_p_df.sort_values(['Age_Days', 'Season_Num', 'Week_Num'], ascending=[not is_old, False, False]).copy()
+                if age_dedup == "Unique Players":
+                    df_a = df_a.drop_duplicates(subset=['Player'], keep='first')
+                df_a = df_a.head(25).reset_index(drop=True)
+                df_a = apply_competition_rank(df_a, 'Age_Days', round_digits=0)
+                df_a['Age'] = df_a.apply(lambda r: f"{r['Age_Yrs']:.2f} ({r['Age_Display']})", axis=1)
+                df_a['Pts'] = df_a.apply(lambda r: make_box_link(f"{float(r['Pts_Num']):.1f}", r['Season_Str'], r['Week_Num'], r['Team']), axis=1)
+                disp_a = df_a[['Rank', 'Player', 'Pos', 'Age', 'Team', 'Season_Str', 'Week_Num', 'Type', 'Result', 'Pts']].rename(
+                    columns={'Season_Str': 'Season', 'Week_Num': 'Week'}
+                )
+                render_html_table(disp_a, left_align_cols=['Player'])
+        else:
+            if age_l_df.empty:
+                st.info("No lineup age records available.")
+            else:
+                is_old = age_sub.startswith("Oldest")
+                df_l = age_l_df.sort_values(['Avg_Age_Yrs', 'Season_Num', 'Week_Num'], ascending=[not is_old, False, False]).head(25).reset_index(drop=True)
+                df_l = apply_competition_rank(df_l, 'Avg_Age_Yrs', round_digits=2)
+                df_l['Avg Age'] = df_l['Avg_Age_Yrs'].apply(lambda x: f"{x:.2f} yrs")
+                df_l['Score'] = df_l.apply(lambda r: make_box_link(f"{float(r['Team_Pts']):.1f}", r['Season_Str'], r['Week_Num'], r['Team']), axis=1)
+                disp_l = df_l[['Rank', 'Team', 'Season_Str', 'Week_Num', 'Type', 'Avg Age', 'Oldest_Starter', 'Youngest_Starter', 'Result', 'Score']].rename(
+                    columns={'Season_Str': 'Season', 'Week_Num': 'Week', 'Oldest_Starter': 'Oldest Starter', 'Youngest_Starter': 'Youngest Starter'}
+                )
+                render_html_table(disp_l, left_align_cols=['Oldest Starter', 'Youngest Starter'])
 
     elif rec_type == "Negative Starter Heartbreaks":
         st.write("### Negative Starter Heartbreaks")
