@@ -2409,13 +2409,16 @@ if active_tab == "Home":
 
         def _hl_home_stnd(row):
             styles = []
-            po_v = str(row.get('Playoff Odds', ''))
-            bye_v = str(row.get('Bye Odds', ''))
+            po_v = str(row.get('Playoff Odds', '')).strip()
+            bye_v = str(row.get('Bye Odds', '')).strip()
+            lpg_v = str(row.get('Last Game Odds', '')).strip()
             for c in row.index:
                 if (c == 'Playoff Odds' and po_v == 'Clinched') or (c == 'Bye Odds' and bye_v == 'Clinched'):
                     styles.append('background-color: #dcfce7; color: #166534; font-weight: 700;')
                 elif c == 'Playoff Odds' and po_v == 'Eliminated':
                     styles.append('background-color: #fee2e2; color: #991b1b;')
+                elif (c == 'Bye Odds' and bye_v == '') or (c == 'Last Game Odds' and lpg_v == ''):
+                    styles.append('background-color: #f1f5f9; color: #94a3b8;')
                 elif c in ('Playoff Odds', 'Bye Odds', 'Last Game Odds'):
                     styles.append('font-family: monospace; font-weight: 600;')
                 else:
@@ -3197,11 +3200,12 @@ elif active_tab == "Schedule":
                     render_html_table(swap_df[disp_swap_cols], highlight_fn=hl_swap)
             else:
                 st.markdown(f"### {s_str} Full Schedule Swap Matrix (All Teams vs. All Schedules)")
-                st.caption("Rows = **Manager's Actual Weekly Scores**. Columns = **Whose Schedule They Played**. Highlighted diagonal cells show each manager's actual regular-season record.")
+                st.caption("Rows = **Manager's Actual Weekly Scores**. Columns = **Whose Schedule They Played**. Highlighted diagonal cells show each manager's actual record. Bottom row shows the **average winning %** across all managers playing that schedule (lower = tougher schedule).")
                 sched_by_owner = {
                     tm: [(int(r['Week_Num']), str(r['Opponent_Team_Name']).strip()) for _, r in reg_szn[reg_szn['Team_Name'] == tm].sort_values('Week_Num').iterrows()]
                     for tm in all_szn_teams
                 }
+                col_wp_lists = {tm: [] for tm in all_szn_teams}
                 mat_rows = []
                 for row_tm in all_szn_teams:
                     r_dict = {'Team (Scores)': row_tm}
@@ -3221,19 +3225,29 @@ elif active_tab == "Schedule":
                             else:
                                 hl += 1
                         r_dict[col_tm] = f"{hw}-{hl}" + (f"-{ht}" if ht > 0 else "")
+                        gp_c = hw + hl + ht
+                        if gp_c > 0:
+                            col_wp_lists[col_tm].append((hw + 0.5 * ht) / gp_c)
                         tot_w_eq += (hw + 0.5 * ht)
                         n_scheds += 1
                     r_dict['Avg_W_Num'] = tot_w_eq / n_scheds if n_scheds > 0 else 0.0
                     r_dict['Avg Wins'] = f"{r_dict['Avg_W_Num']:.1f}"
                     mat_rows.append(r_dict)
                 mat_df = pd.DataFrame(mat_rows).sort_values('Avg_W_Num', ascending=False).reset_index(drop=True)
+                sos_row = {'Team (Scores)': 'Schedule Avg Win %', 'Avg Wins': '-'}
+                for col_tm in all_szn_teams:
+                    wps = col_wp_lists.get(col_tm, [])
+                    avg_wp = (sum(wps) / len(wps)) if wps else 0.0
+                    sos_row[col_tm] = f"{avg_wp * 100:.1f}%"
                 ordered_cols = ['Team (Scores)'] + all_szn_teams + ['Avg Wins']
+                mat_disp = pd.concat([mat_df[ordered_cols], pd.DataFrame([sos_row])[ordered_cols]], ignore_index=True)
                 hl_mat = lambda r: [
-                    'background-color: #dbeafe; font-weight: 700; color: #1e3a8a;' if c == r['Team (Scores)']
-                    else ('font-weight: 700; background-color: #f8fafc;' if c == 'Avg Wins' else '')
+                    'background-color: #f1f5f9; font-weight: 700; border-top: 2px solid #cbd5e1;' if str(r.get('Team (Scores)', '')) == 'Schedule Avg Win %'
+                    else ('background-color: #dbeafe; font-weight: 700; color: #1e3a8a;' if c == r['Team (Scores)']
+                    else ('font-weight: 700; background-color: #f8fafc;' if c == 'Avg Wins' else ''))
                     for c in r.index
                 ]
-                render_html_table(mat_df[ordered_cols], highlight_fn=hl_mat)
+                render_html_table(mat_disp, highlight_fn=hl_mat)
 
 # ================= TAB 6: BOX SCORES =================
 elif active_tab == "Box Scores":
@@ -5528,10 +5542,31 @@ elif active_tab == "Playoffs":
 
             if len(stnd_po) >= 6:
                 s_tms = stnd_po['Team_Name'].astype(str).str.strip().tolist()
+                _clinch_sfx_map = {}
+                try:
+                    _proj_reg_all = games[
+                        (games['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() == szn_clean) &
+                        (games['Game_Type'] == 1)
+                    ]
+                    _proj_recs = _proj_reg_all[['Week_Num', 'Team_Name', 'Opponent_Team_Name', 'Actual_Points', 'Opp_Points', 'W', 'L', 'T']].to_dict('records')
+                    _proj_odds_df, _ = odds_engine.run_playoff_odds_simulation_cached(
+                        szn_clean, max_w_reg, _proj_recs, div_groups=None, n_wl_scenarios=5000, n_score_passes=10
+                    )
+                    if not _proj_odds_df.empty:
+                        for _, _or in _proj_odds_df.iterrows():
+                            _tn = str(_or['Team']).strip()
+                            if str(_or.get('Bye ML', '')).strip() == 'CLINCHED':
+                                _clinch_sfx_map[_tn] = '**'
+                            elif str(_or.get('Playoff ML', '')).strip() == 'CLINCHED':
+                                _clinch_sfx_map[_tn] = '*'
+                except Exception:
+                    pass
+
                 def _proj_row(sd_num):
                     tm_n = s_tms[sd_num - 1]
                     pf_v = float(stnd_po.iloc[sd_num - 1]['PF'])
-                    return f'<div class="dffl-team-row"><span><span class="dffl-seed-badge">#{sd_num}</span><b>{tm_n}</b> ({rec_map.get(tm_n, "")})</span><span style="color:#475569; font-size:12.5px;">{pf_v:.1f} PF</span></div>'
+                    sfx = _clinch_sfx_map.get(tm_n, '')
+                    return f'<div class="dffl-team-row"><span><span class="dffl-seed-badge">#{sd_num}</span><b>{tm_n}{sfx}</b> ({rec_map.get(tm_n, "")})</span><span style="color:#475569; font-size:12.5px;">{pf_v:.1f} PF</span></div>'
 
                 col1_html = (
                     f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Quarterfinals (Week 15)</div>'
@@ -5555,6 +5590,8 @@ elif active_tab == "Playoffs":
                     f'</div></div>'
                 )
                 st.markdown(f'<div class="dffl-brk-grid">{col1_html}{col2_html}{col3_html}</div>', unsafe_allow_html=True)
+                if _clinch_sfx_map:
+                    st.caption("`**` Clinched First-Round Bye  ·  `*` Clinched Playoffs")
 
                 if len(s_tms) >= 12:
                     st.markdown("#### Projected Last Place Bowl (#11 vs. #12)")
