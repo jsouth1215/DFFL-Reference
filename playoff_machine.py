@@ -1,4 +1,4 @@
-﻿import json
+import json
 import math
 import os
 import urllib.request
@@ -969,8 +969,8 @@ def render_playoff_machine(games):
     <div class="pm-btn-group">
       <div class="pm-seg" title="How unpicked games are simulated">
         <button id="modeLive" class="live-tab" style="display:none;">Sim: Live ESPN</button>
-        <button id="modePpg" class="active">Sim: PPG-Weighted</button>
-        <button id="modeCoin">Sim: 50/50 W-L</button>
+        <button id="modeCoin" class="active">Sim: Site Default (50/50)</button>
+        <button id="modePpg">Sim: PPG-Weighted</button>
       </div>
       <span class="pm-status" id="pmStatus">0 / 0 picked</span>
     </div>
@@ -1007,7 +1007,22 @@ const N_GAMES = GAMES.length;
 const PLAYOFF_SPOTS = N_TEAMS >= 10 ? 6 : 4;
 const BYE_SPOTS = 2;
 const LPG_START = Math.max(1, N_TEAMS - 1);
-const N_SIM = 4000;
+const N_SIM = 12000;
+const LG_MEAN = TEAMS.reduce((a, t) => a + t.ppg, 0) / Math.max(1, N_TEAMS);
+const LG_SD = TEAMS.reduce((a, t) => a + t.std, 0) / Math.max(1, N_TEAMS);
+function drawCoinScore(teamIdx, rng) {{
+  const r = Math.floor(rng() * 3);
+  const u = rng();
+  if (r === 0) return DATA.szn_min + u * (DATA.szn_max - DATA.szn_min);
+  if (r === 1) {{
+    const lo = Math.max(30.0, LG_MEAN - 2.0 * LG_SD);
+    const hi = LG_MEAN + 2.0 * LG_SD;
+    return lo + u * (hi - lo);
+  }}
+  const lo = Math.max(30.0, TEAMS[teamIdx].ppg - 2.0 * TEAMS[teamIdx].std);
+  const hi = TEAMS[teamIdx].ppg + 2.0 * TEAMS[teamIdx].std;
+  return lo + u * (hi - lo);
+}}
 
 function makeInitialState() {{
   return GAMES.map(gm => {{
@@ -1022,7 +1037,7 @@ function makeInitialState() {{
 }}
 
 let state = makeInitialState();
-let simMode = HAS_LIVE ? "live" : "ppg"; // "live", "ppg", "coin"
+let simMode = HAS_LIVE ? "live" : "coin"; // "live", "coin", "ppg"
 let baseline = null;
 
 function mulberry32(a) {{
@@ -1223,11 +1238,13 @@ function stressCheck(targetIdx, mode, curState) {{
       let p1, p2;
       if (st.s1 !== null) p1 = st.s1;
       else if (lv && lv.s1_rem_cnt === 0) p1 = lv.s1_live;
-      else p1 = (i1 === targetIdx) ? (mode === "win" ? 500 : (lv ? lv.s1_live + lv.s1_min_rem : 10)) : (mode === "win" ? (lv ? lv.s1_live : DATA.szn_min) : DATA.szn_max);
+      else if (lv) p1 = (i1 === targetIdx) ? (mode === "win" ? lv.s1_live + 150 : lv.s1_live + lv.s1_min_rem) : (mode === "win" ? lv.s1_live : lv.s1_live + 150);
+      else p1 = (i1 === targetIdx) ? (mode === "win" ? 150 : 0) : (mode === "win" ? 0 : 150);
 
       if (st.s2 !== null) p2 = st.s2;
       else if (lv && lv.s2_rem_cnt === 0) p2 = lv.s2_live;
-      else p2 = (i2 === targetIdx) ? (mode === "win" ? 500 : (lv ? lv.s2_live + lv.s2_min_rem : 10)) : (mode === "win" ? (lv ? lv.s2_live : DATA.szn_min) : DATA.szn_max);
+      else if (lv) p2 = (i2 === targetIdx) ? (mode === "win" ? lv.s2_live + 150 : lv.s2_live + lv.s2_min_rem) : (mode === "win" ? lv.s2_live : lv.s2_live + 150);
+      else p2 = (i2 === targetIdx) ? (mode === "win" ? 150 : 0) : (mode === "win" ? 0 : 150);
 
       pf[i1] += p1;
       pf[i2] += p2;
@@ -1287,11 +1304,14 @@ function runSimulation(curState) {{
       const i1 = gm.t1, i2 = gm.t2;
 
       let forced = st.pick;
-      if (forced === 0 && st.s1 === null && st.s2 === null && simMode === "coin") {{
-        forced = rng() < 0.5 ? 1 : 2;
+      let sc1, sc2;
+      if (simMode === "coin" && st.s1 === null && st.s2 === null) {{
+        if (forced === 0) forced = rng() < 0.5 ? 1 : 2;
+        sc1 = drawCoinScore(i1, rng);
+        sc2 = drawCoinScore(i2, rng);
+      }} else {{
+        [sc1, sc2] = drawConditionalScores(gm, forced === 3 ? 0 : forced, st.s1, st.s2, rng);
       }}
-
-      const [sc1, sc2] = drawConditionalScores(gm, forced === 3 ? 0 : forced, st.s1, st.s2, rng);
       pfArr[i1] += sc1;
       pfArr[i2] += sc2;
 

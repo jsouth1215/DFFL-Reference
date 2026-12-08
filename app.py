@@ -5147,6 +5147,129 @@ elif active_tab == "Playoffs":
         import playoff_machine
         playoff_machine.render_playoff_machine(games)
 
+        # Compact Week 14 Playoff & Last Place Routes table (mobile-screenshot ready)
+        _r26 = games[(games['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() == '2026') & (games['Game_Type'] == 1)]
+        _max_w26 = int(_r26['Week_Num'].max()) if not _r26.empty else 0
+        if _max_w26 == 13:
+            st.markdown("""
+            <style>
+              .w14-wrap { max-width: 680px; margin: 14px 0 6px 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; }
+              .w14-hdr { font-size: 18px; font-weight: 800; margin: 0 0 2px 0; line-height: 1.2; }
+              .w14-sub { font-size: 12.5px; color: #475569; font-weight: 600; margin: 0 0 8px 0; }
+              .w14-games { font-size: 11.5px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 9px; margin-bottom: 8px; color: #334155; }
+              .w14-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 1.35; background: #ffffff; border: 1px solid #cbd5e1; }
+              .w14-tbl th { background: #0f172a; color: #ffffff; font-weight: 700; padding: 5px 6px; text-align: left; border-bottom: 1px solid #cbd5e1; white-space: nowrap; }
+              .w14-tbl th.c, .w14-tbl td.c { text-align: center; }
+              .w14-tbl th.r, .w14-tbl td.r { text-align: right; font-variant-numeric: tabular-nums; }
+              .w14-tbl td { padding: 5px 6px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+              .w14-tbl tr:nth-child(even) td { background: #f8fafc; }
+              .w14-tm { font-weight: 700; white-space: nowrap; }
+              .w14-in { color: #166534; font-weight: 800; }
+              .w14-out { color: #991b1b; font-weight: 700; }
+              .w14-lbl { font-weight: 700; color: #1e293b; }
+              .w14-sec2 { margin-top: 14px; }
+            </style>
+            <div class="w14-wrap">
+              <div class="w14-hdr">Week 14 Playoff Bubble Routes</div>
+              <div class="w14-sub">3 Playoff Spots Remaining &nbsp;&middot;&nbsp; Clinched: Lukas (#1 Bye), David (#2 Bye), Keith</div>
+              <div class="w14-games"><b>Key W14 Games:</b> Jack vs. Austin &middot; Keith vs. Brett &middot; Cav vs. Matt &middot; David vs. Sean &middot; Noah vs. Max</div>
+              <table class="w14-tbl">
+                <thead>
+                  <tr>
+                    <th>Team</th>
+                    <th class="c">Rec</th>
+                    <th class="r">PF</th>
+                    <th class="c">Opp</th>
+                    <th>With a Win</th>
+                    <th>With a Loss</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="w14-tm">Jack</td>
+                    <td class="c">7-6</td>
+                    <td class="r">1503.9</td>
+                    <td class="c">Austin</td>
+                    <td><span class="w14-in">IN</span></td>
+                    <td><span class="w14-in">Effectively IN</span><br>Out only if Brett wins + Matt wins by 108.6+ over Jack</td>
+                  </tr>
+                  <tr>
+                    <td class="w14-tm">Austin</td>
+                    <td class="c">7-6</td>
+                    <td class="r">1406.7</td>
+                    <td class="c">Jack</td>
+                    <td><span class="w14-in">IN</span></td>
+                    <td><span class="w14-lbl">If Brett loses:</span> IN unless Matt wins by 11.4+ &amp; Sean wins by 36.2+<br><span class="w14-lbl">If Brett wins:</span> Stay within 11.4 of Matt &amp; 36.2 of Sean</td>
+                  </tr>
+                  <tr>
+                    <td class="w14-tm">Brett</td>
+                    <td class="c">7-6</td>
+                    <td class="r">1232.2</td>
+                    <td class="c">Keith</td>
+                    <td><span class="w14-in">IN</span></td>
+                    <td><span class="w14-lbl">Needs all 3:</span><br>&bull; Matt loss &middot; Sean loss<br>&bull; Noah loss or outscore Noah by 55.3+</td>
+                  </tr>
+                  <tr>
+                    <td class="w14-tm">Matt</td>
+                    <td class="c">6-7</td>
+                    <td class="r">1395.3</td>
+                    <td class="c">Cav</td>
+                    <td><span class="w14-lbl">If Brett loses:</span> IN unless Sean wins by 24.8+ &amp; Austin stays ahead<br><span class="w14-lbl">If Brett wins:</span> Austin loss + beat Austin by 11.4+ &amp; stay within 24.8 of Sean</td>
+                    <td><span class="w14-out">Eliminated</span></td>
+                  </tr>
+                  <tr>
+                    <td class="w14-tm">Sean</td>
+                    <td class="c">6-7</td>
+                    <td class="r">1370.4</td>
+                    <td class="c">David</td>
+                    <td><span class="w14-lbl">If Brett loses:</span> Matt loss, OR beat Matt by 24.8+, OR Austin loss by 36.2+ &amp; hold Noah by 82.9<br><span class="w14-lbl">If Brett wins:</span> Austin loss by 36.2+ &amp; Matt loss or beat Matt by 24.8+</td>
+                    <td><span class="w14-out">Eliminated</span></td>
+                  </tr>
+                  <tr>
+                    <td class="w14-tm">Noah</td>
+                    <td class="c">6-7</td>
+                    <td class="r">1287.5</td>
+                    <td class="c">Max</td>
+                    <td><span class="w14-lbl">Needs all 3:</span><br>&bull; Brett loss &amp; stay within 55.3 of Brett<br>&bull; Matt loss<br>&bull; Sean loss or outscore Sean by 82.9+</td>
+                    <td><span class="w14-out">Eliminated</span></td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div class="w14-sec2">
+                <div class="w14-hdr" style="font-size:15px;">Last Place Game Routes</div>
+                <div class="w14-sub">#11 Seed vs. Eli (#12 Locked at 2-11)</div>
+                <table class="w14-tbl">
+                  <thead>
+                    <tr>
+                      <th>Team</th>
+                      <th class="c">Rec</th>
+                      <th class="r">PF</th>
+                      <th class="c">Opp</th>
+                      <th>How to Avoid Last Place Game</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="w14-tm">Cav</td>
+                      <td class="c">4-9</td>
+                      <td class="r">1304.5</td>
+                      <td class="c">Matt</td>
+                      <td><b>Win</b>, OR <b>Max loss</b>, OR stay within 64.9 of Max</td>
+                    </tr>
+                    <tr>
+                      <td class="w14-tm">Max</td>
+                      <td class="c">4-9</td>
+                      <td class="r">1239.6</td>
+                      <td class="c">Noah</td>
+                      <td><b>Win + Cav loss</b>, OR same W14 result + outscore Cav by 64.9+</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            """, unsafe_allow_html=True)
+
     elif po_view_mode == "Championships":
         st.markdown("### DFFL Championship Finals History")
         _all_po = games[games['Game_Type'] == 2].copy()
