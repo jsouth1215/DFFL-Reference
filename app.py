@@ -5168,11 +5168,6 @@ elif active_tab == "Playoffs":
               .w14-out { color: #991b1b; font-weight: 700; }
               .w14-lbl { font-weight: 700; color: #1e293b; }
               .w14-sec2 { margin-top: 14px; }
-              .w14-tbl td.w14-nest-td { padding: 0; }
-              .w14-subtbl { width: 100%; border-collapse: collapse; margin: 0; font-size: 11px; line-height: 1.3; }
-              .w14-subtbl td { padding: 4px 6px; border: none; border-bottom: 1px solid #e2e8f0; background: transparent !important; vertical-align: top; }
-              .w14-subtbl tr:last-child td { border-bottom: none; }
-              .w14-subtbl td.w14-br { width: 58px; white-space: nowrap; font-weight: 700; color: #1e293b; background: #f1f5f9 !important; border-right: 1px solid #cbd5e1; }
             </style>
             <div class="w14-wrap">
               <div class="w14-hdr">Week 14 Playoff Bubble Routes</div>
@@ -5204,7 +5199,7 @@ elif active_tab == "Playoffs":
                     <td class="r">1406.7</td>
                     <td class="c">Jack</td>
                     <td><span class="w14-in">IN</span></td>
-                    <td class="w14-nest-td"><table class="w14-subtbl"><tr><td class="w14-br">Brett L</td><td>IN unless Matt wins by 11.4+ &amp; Sean wins by 36.2+</td></tr><tr><td class="w14-br">Brett W</td><td>Stay within 11.4 of Matt &amp; 36.2 of Sean</td></tr></table></td>
+                    <td><span class="w14-lbl">If Brett loses:</span> IN unless Matt wins by 11.4+ &amp; Sean wins by 36.2+<br><span class="w14-lbl">If Brett wins:</span> Stay within 11.4 of Matt &amp; 36.2 of Sean</td>
                   </tr>
                   <tr>
                     <td class="w14-tm">Brett</td>
@@ -5219,7 +5214,7 @@ elif active_tab == "Playoffs":
                     <td class="c">6-7</td>
                     <td class="r">1395.3</td>
                     <td class="c">Cav</td>
-                    <td class="w14-nest-td"><table class="w14-subtbl"><tr><td class="w14-br">Brett L</td><td>IN unless Sean wins by 24.8+ &amp; Austin stays ahead</td></tr><tr><td class="w14-br">Brett W</td><td>Austin loss + beat Austin by 11.4+ &amp; stay within 24.8 of Sean</td></tr></table></td>
+                    <td><span class="w14-lbl">If Brett loses:</span> IN unless Sean wins by 24.8+ &amp; Austin stays ahead<br><span class="w14-lbl">If Brett wins:</span> Austin loss + beat Austin by 11.4+ &amp; stay within 24.8 of Sean</td>
                     <td><span class="w14-out">Eliminated</span></td>
                   </tr>
                   <tr>
@@ -5227,7 +5222,7 @@ elif active_tab == "Playoffs":
                     <td class="c">6-7</td>
                     <td class="r">1370.4</td>
                     <td class="c">David</td>
-                    <td class="w14-nest-td"><table class="w14-subtbl"><tr><td class="w14-br">Brett L</td><td>Matt loss, OR beat Matt by 24.8+, OR Austin loss by 36.2+ &amp; hold Noah by 82.9</td></tr><tr><td class="w14-br">Brett W</td><td>Austin loss by 36.2+ &amp; Matt loss or beat Matt by 24.8+</td></tr></table></td>
+                    <td><span class="w14-lbl">If Brett loses:</span> Matt loss, OR beat Matt by 24.8+, OR Austin loss by 36.2+ &amp; hold Noah by 82.9<br><span class="w14-lbl">If Brett wins:</span> Austin loss by 36.2+ &amp; Matt loss or beat Matt by 24.8+</td>
                     <td><span class="w14-out">Eliminated</span></td>
                   </tr>
                   <tr>
