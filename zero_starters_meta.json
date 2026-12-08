@@ -1850,14 +1850,19 @@
     "snaps": 0
   },
   "2026|12|Lukas|Chase McLaughlin": {
-    "cat": "Injured / Inactive (DNP)",
-    "detail": "0 Snaps / DNP",
-    "snaps": 0
+    "cat": "Played (0.0)",
+    "detail": "Played \u2014 8 snaps",
+    "snaps": 8
   },
   "2026|12|Noah|Evan Engram": {
     "cat": "Played (0.0)",
     "detail": "Played \u2014 38 snaps",
     "snaps": 38
+  },
+  "2026|13|Noah|Cam Skattebo": {
+    "cat": "Injured / Inactive (DNP)",
+    "detail": "Out - Calf",
+    "snaps": 0
   },
   "2026|1|Matt|Chargers D/ST": {
     "cat": "Played (D/ST)",
