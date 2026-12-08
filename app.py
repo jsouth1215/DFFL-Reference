@@ -5180,8 +5180,8 @@ elif active_tab == "Playoffs":
                     <th class="c">Rec</th>
                     <th class="r">PF</th>
                     <th class="c">Opp</th>
-                    <th>With a Win</th>
-                    <th>With a Loss</th>
+                    <th style="background:#166534;">IN</th>
+                    <th style="background:#991b1b;">OUT</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -5190,48 +5190,48 @@ elif active_tab == "Playoffs":
                     <td class="c">7-6</td>
                     <td class="r">1503.9</td>
                     <td class="c">Austin</td>
-                    <td><span class="w14-in">IN</span></td>
-                    <td><span class="w14-in">Effectively IN</span><br>Out only if Brett wins + Matt wins by 108.6+ over Jack</td>
+                    <td><span class="w14-in">Win</span>, OR Brett L, OR stays within 108.6 of Matt</td>
+                    <td>Loss + Brett W + Matt W by 108.6+</td>
                   </tr>
                   <tr>
                     <td class="w14-tm">Austin</td>
                     <td class="c">7-6</td>
                     <td class="r">1406.7</td>
                     <td class="c">Jack</td>
-                    <td><span class="w14-in">IN</span></td>
-                    <td><span class="w14-lbl">If Brett loses:</span> IN unless Matt wins by 11.4+ &amp; Sean wins by 36.2+<br><span class="w14-lbl">If Brett wins:</span> Stay within 11.4 of Matt &amp; 36.2 of Sean</td>
+                    <td><span class="w14-in">Win</span>, OR stays ahead of Matt (11.4) &amp; Sean (36.2), OR Brett L + at most one passes him</td>
+                    <td>Loss + Brett W + Matt (+11.4) or Sean (+36.2) passes him<br><b>OR</b> Loss + Brett L + both pass him</td>
                   </tr>
                   <tr>
                     <td class="w14-tm">Brett</td>
                     <td class="c">7-6</td>
                     <td class="r">1232.2</td>
                     <td class="c">Keith</td>
-                    <td><span class="w14-in">IN</span></td>
-                    <td><span class="w14-lbl">Needs all 3:</span><br>&bull; Matt loss &middot; Sean loss<br>&bull; Noah loss or outscore Noah by 55.3+</td>
+                    <td><span class="w14-in">Win</span>, OR Loss + Matt L + Sean L + (Noah L or +55.3 on Noah)</td>
+                    <td>Loss + Matt W, Sean W, or Noah W within 55.3</td>
                   </tr>
                   <tr>
                     <td class="w14-tm">Matt</td>
                     <td class="c">6-7</td>
                     <td class="r">1395.3</td>
                     <td class="c">Cav</td>
-                    <td><span class="w14-lbl">If Brett loses:</span> IN unless Sean wins by 24.8+ &amp; Austin stays ahead<br><span class="w14-lbl">If Brett wins:</span> Austin loss + beat Austin by 11.4+ &amp; stay within 24.8 of Sean</td>
-                    <td><span class="w14-out">Eliminated</span></td>
+                    <td>Win + Brett L <i>(unless Austin stays ahead &amp; Sean wins by 24.8+)</i><br><b>OR</b> Win + Austin L (+11.4) &amp; holds Sean (24.8)</td>
+                    <td><span class="w14-out">Loss</span>, OR Brett W + Austin W, OR loses PF tiebreakers</td>
                   </tr>
                   <tr>
                     <td class="w14-tm">Sean</td>
                     <td class="c">6-7</td>
                     <td class="r">1370.4</td>
                     <td class="c">David</td>
-                    <td><span class="w14-lbl">If Brett loses:</span> Matt loss, OR beat Matt by 24.8+, OR Austin loss by 36.2+ &amp; hold Noah by 82.9<br><span class="w14-lbl">If Brett wins:</span> Austin loss by 36.2+ &amp; Matt loss or beat Matt by 24.8+</td>
-                    <td><span class="w14-out">Eliminated</span></td>
+                    <td>Win + Brett L + (Matt L, +24.8 on Matt, or Austin L by +36.2)<br><b>OR</b> Win + Austin L (+36.2) &amp; passes Matt (+24.8) <i>(hold Noah by 82.9)</i></td>
+                    <td><span class="w14-out">Loss</span>, OR Brett W + Austin W, OR fails to pass Matt/Austin</td>
                   </tr>
                   <tr>
                     <td class="w14-tm">Noah</td>
                     <td class="c">6-7</td>
                     <td class="r">1287.5</td>
                     <td class="c">Max</td>
-                    <td><span class="w14-lbl">Needs all 3:</span><br>&bull; Brett loss &amp; stay within 55.3 of Brett<br>&bull; Matt loss<br>&bull; Sean loss or outscore Sean by 82.9+</td>
-                    <td><span class="w14-out">Eliminated</span></td>
+                    <td>Win + Brett L (within 55.3) + Matt L + (Sean L or +82.9 on Sean)</td>
+                    <td><span class="w14-out">Loss</span>, OR Brett W, OR Matt W, OR Sean W within 82.9</td>
                   </tr>
                 </tbody>
               </table>
@@ -5246,7 +5246,8 @@ elif active_tab == "Playoffs":
                       <th class="c">Rec</th>
                       <th class="r">PF</th>
                       <th class="c">Opp</th>
-                      <th>How to Avoid Last Place Game</th>
+                      <th style="background:#166534;">SAFE</th>
+                      <th style="background:#991b1b;">IN LAST PLACE GAME</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5255,14 +5256,16 @@ elif active_tab == "Playoffs":
                       <td class="c">4-9</td>
                       <td class="r">1304.5</td>
                       <td class="c">Matt</td>
-                      <td><b>Win</b>, OR <b>Max loss</b>, OR stay within 64.9 of Max</td>
+                      <td><span class="w14-in">Win</span>, OR Max L, OR stays within 64.9 of Max</td>
+                      <td>Loss + Max W, OR same result + Max wins PF by 64.9+</td>
                     </tr>
                     <tr>
                       <td class="w14-tm">Max</td>
                       <td class="c">4-9</td>
                       <td class="r">1239.6</td>
                       <td class="c">Noah</td>
-                      <td><b>Win + Cav loss</b>, OR same W14 result + outscore Cav by 64.9+</td>
+                      <td><span class="w14-in">Win + Cav L</span>, OR same result + beats Cav by 64.9+</td>
+                      <td>Loss + Cav W, OR same result without +64.9 PF</td>
                     </tr>
                   </tbody>
                 </table>
