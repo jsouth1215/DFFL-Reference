@@ -2410,8 +2410,9 @@ if active_tab == "Home":
         def _hl_home_stnd(row):
             styles = []
             po_v = str(row.get('Playoff Odds', ''))
+            bye_v = str(row.get('Bye Odds', ''))
             for c in row.index:
-                if c == 'Playoff Odds' and po_v == 'Clinched':
+                if (c == 'Playoff Odds' and po_v == 'Clinched') or (c == 'Bye Odds' and bye_v == 'Clinched'):
                     styles.append('background-color: #dcfce7; color: #166534; font-weight: 700;')
                 elif c == 'Playoff Odds' and po_v == 'Eliminated':
                     styles.append('background-color: #fee2e2; color: #991b1b;')
