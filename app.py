@@ -762,6 +762,8 @@ def display_box_score(b_season, b_week, b_team, box_df, games):
         tw, tl, tt = g_h2h['W'].sum(), g_h2h['L'].sum(), g_h2h['T'].sum()
         h2h_str = f"{b_team} leads {tw}-{tl}" if tw > tl else (f"{opp_name} leads {tl}-{tw}" if tl > tw else f"Series tied {tw}-{tl}")
         if tt > 0: h2h_str += f"-{tt}"
+        from urllib.parse import quote as _q_h2h
+        h2h_link = f'<a href="?matchup_a={_q_h2h(str(b_team))}&matchup_b={_q_h2h(str(opp_name))}" target="_self" style="color: #2563eb; text-decoration: underline;">{h2h_str}</a>'
 
         st.markdown(f'''
         <div style="background-color: rgba(128, 128, 128, 0.05); border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 8px; padding: 14px 20px; margin: 10px 0 20px 0; text-align: center;">
@@ -778,7 +780,7 @@ def display_box_score(b_season, b_week, b_team, box_df, games):
                     <div style="font-size: 14px; color: #495057;">{rec_b_str}</div>
                 </div>
             </div>
-            <div style="font-size: 13px; font-weight: 600; color: #495057; border-top: 1px solid rgba(128, 128, 128, 0.2); padding-top: 6px; display: inline-block;">H2H through this game: {h2h_str}</div>
+            <div style="font-size: 13px; font-weight: 600; color: #495057; border-top: 1px solid rgba(128, 128, 128, 0.2); padding-top: 6px; display: inline-block;">H2H through this game: {h2h_link}</div>
         </div>''', unsafe_allow_html=True)
     elif opp_name.upper() == 'BYE':
         st.markdown(f'''
@@ -2209,7 +2211,7 @@ def render_player_records_section(box_df_in=None, preselected_rec=None):
                     df = apply_competition_rank(df, 'NFL Teams Count', round_digits=0)
                     render_html_table(df[['Rank', 'Player', 'Pos', 'Fantasy Team', 'NFL Teams Count', 'NFL Teams']], left_align_cols=['NFL Teams'])
         elif ms_mode == "Drafted, Never Dropped & Never Started":
-            inc_26 = st.checkbox("Include active 2026 season (through current week)", value=False, key="bw_inc_2026")
+            inc_26 = st.checkbox("Include active 2026 season (through current week)", value=True, key="bw_inc_2026")
             bw_df = get_drafted_never_dropped_never_started(box_df, games, include_active=inc_26)
             if not bw_df.empty:
                 st.caption("Players drafted by a manager, held on that same roster for the entire season without ever being dropped or traded, and never placed in the starting lineup (`0` starts).")
@@ -4295,29 +4297,37 @@ elif active_tab == "Records":
                 st.info("No losing streaks of 6 or more games on record.")
 
     elif rec_type == "Highest Season Luck Factor":
-        if not s_comp.empty:
-            df = s_comp[s_comp['Luck_Num'].round(1) >= 2.0].sort_values(['Luck_Num', 'Season'], ascending=[False, False]).reset_index(drop=True)
+        if not s_agg.empty:
+            df = s_agg[s_agg['Luck_Num'].round(1) >= 2.0].sort_values(['Luck_Num', 'Season'], ascending=[False, False]).reset_index(drop=True)
             if not df.empty:
                 df = apply_competition_rank(df, 'Luck_Num', round_digits=1)
+                has_26 = any(df['Season'].astype(str) == '2026')
+                df['Season'] = df['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
                 render_html_table(df[['Rank', 'Season', 'Team', 'Record', 'Expected Wins', 'Luck Factor', 'Regular Season Finish', 'Playoff Outcome']])
+                if has_26:
+                    st.caption("*2026 season currently in progress.")
             else:
-                st.info("No completed seasons with a Luck Factor of +2.0 or higher.")
+                st.info("No seasons with a Luck Factor of +2.0 or higher.")
 
     elif rec_type == "Lowest Season Luck Factor":
-        if not s_comp.empty:
-            df = s_comp[s_comp['Luck_Num'].round(1) <= -2.0].sort_values(['Luck_Num', 'Season'], ascending=[True, False]).reset_index(drop=True)
+        if not s_agg.empty:
+            df = s_agg[s_agg['Luck_Num'].round(1) <= -2.0].sort_values(['Luck_Num', 'Season'], ascending=[True, False]).reset_index(drop=True)
             if not df.empty:
                 df = apply_competition_rank(df, 'Luck_Num', round_digits=1)
+                has_26 = any(df['Season'].astype(str) == '2026')
+                df['Season'] = df['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
                 render_html_table(df[['Rank', 'Season', 'Team', 'Record', 'Expected Wins', 'Luck Factor', 'Regular Season Finish', 'Playoff Outcome']])
+                if has_26:
+                    st.caption("*2026 season currently in progress.")
             else:
-                st.info("No completed seasons with a Luck Factor of -2.0 or lower.")
+                st.info("No seasons with a Luck Factor of -2.0 or lower.")
 
     elif rec_type == "Best & Worst Season Winning Percentage":
         st.write("### Best & Worst Single-Season Winning Percentages")
-        st.caption("Regular-season winning percentage across completed seasons (`(W + 0.5*T) / GP`), normalizing 13-game and 14-game eras. Filtered to seasons with **10+ wins** (Best) or **10+ losses** (Worst).")
-        if not s_comp.empty:
+        st.caption("Regular-season winning percentage (`(W + 0.5*T) / GP`), normalizing 13-game and 14-game eras (including 2026 in progress). Filtered to seasons with **10+ wins** (Best) or **10+ losses** (Worst).")
+        if not s_agg.empty:
             wp_dir = st.radio("Ranking:", ["Best Winning %", "Worst Winning %"], horizontal=True, key="rec_wp_dir")
-            wp_df = s_comp.copy()
+            wp_df = s_agg.copy()
             wp_df['Win_Pct_Num'] = (wp_df['W'] + 0.5 * wp_df['T']) / wp_df['Games_Count']
             wp_df['Win %'] = wp_df['Win_Pct_Num'].apply(lambda x: f"{x:.3f}".replace("0.", ".", 1) if x < 1.0 else f"{x:.3f}")
             asc_wp = (wp_dir == "Worst Winning %")
@@ -4325,11 +4335,15 @@ elif active_tab == "Records":
             if not wp_df.empty:
                 wp_df = wp_df.sort_values(['Win_Pct_Num', 'PPG_Num', 'Season'], ascending=[asc_wp, asc_wp, False]).reset_index(drop=True)
                 wp_df = apply_competition_rank(wp_df, 'Win_Pct_Num', round_digits=4)
+                has_26 = any(wp_df['Season'].astype(str) == '2026')
+                wp_df['Season'] = wp_df['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
                 render_html_table(wp_df[['Rank', 'Season', 'Team', 'Record', 'Win %', 'PF/G', 'Regular Season Finish', 'Playoff Outcome']])
+                if has_26:
+                    st.caption("*2026 season currently in progress.")
             else:
-                st.info("No completed seasons meet the 10-win / 10-loss threshold.")
+                st.info("No seasons meet the 10-win / 10-loss threshold.")
         else:
-            st.info("No completed season records available.")
+            st.info("No season records available.")
 
     elif rec_type == "Weekly Bag & Last Place Streaks":
         st.write("### Weekly Bag & Last Place Scorer Streaks (Single Season)")

@@ -528,7 +528,7 @@ def render_playoff_machine(games):
     payload_json = json.dumps(payload)
     n_wks = len(rem_wks)
     has_live = bool(payload.get("live_meta"))
-    iframe_height = (1175 if has_live else 1040) if n_wks >= 2 else (1110 if has_live else 980)
+    iframe_height = (1310 if has_live else 1175) if n_wks >= 2 else (1245 if has_live else 1115)
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -952,6 +952,49 @@ def render_playoff_machine(games):
   .lv-bar.fin .lv-bar-l {{ background: #16a34a; }}
   .lv-bar.fin .lv-bar-r {{ background: #16a34a; }}
 
+  .pm-r1-wrap {{
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+  }}
+  .pm-r1-hdr {{
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #334155;
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }}
+  .pm-r1-hdr span.sub {{
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    color: #64748b;
+  }}
+  .pm-r1-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 6px;
+  }}
+  .pm-r1-pill {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }}
+  .pm-r1-pair {{ font-weight: 700; color: #0f172a; }}
+  .pm-r1-prob {{ font-variant-numeric: tabular-nums; font-weight: 700; color: #1d4ed8; white-space: nowrap; margin-left: 6px; }}
+  .pm-r1-ml {{ font-weight: 500; color: #64748b; font-size: 10.5px; }}
+
   @media (max-width: 820px) {{
     .pm-bracket-bar {{ grid-template-columns: repeat(2, 1fr); }}
   }}
@@ -994,6 +1037,7 @@ def render_playoff_machine(games):
   </div>
 
   <div class="pm-bracket-bar" id="pmBracketBar"></div>
+  <div class="pm-r1-wrap" id="pmR1Odds" style="display:none;"></div>
   <div class="pm-weeks-grid" id="pmWeeksGrid"></div>
 
 <script>
@@ -1034,6 +1078,10 @@ function makeInitialState() {{
     }}
     return {{ pick: 0, s1: null, s2: null, autoFinal: false }};
   }});
+}}
+
+function makeCleanState() {{
+  return GAMES.map(() => ({{ pick: 0, s1: null, s2: null, autoFinal: false }}));
 }}
 
 let state = makeInitialState();
@@ -1279,6 +1327,7 @@ function runSimulation(curState) {{
   const sumPF = new Float64Array(N_TEAMS);
   const sumRank = new Float64Array(N_TEAMS);
 
+  const r1PairCnt = Object.create(null);
   const wArr = new Float64Array(N_TEAMS);
   const pfArr = new Float64Array(N_TEAMS);
   const comp = new Float64Array(N_TEAMS);
@@ -1351,6 +1400,14 @@ function runSimulation(curState) {{
       if (rk <= PLAYOFF_SPOTS) poCnt[ti]++;
       if (rk <= BYE_SPOTS) byeCnt[ti]++;
       if (rk >= LPG_START) lpCnt[ti]++;
+    }}
+    if (PLAYOFF_SPOTS === 6 && N_TEAMS >= 6) {{
+      const a1 = order[2], b1 = order[5];
+      const k1 = a1 < b1 ? (a1 + "-" + b1) : (b1 + "-" + a1);
+      r1PairCnt[k1] = (r1PairCnt[k1] || 0) + 1;
+      const a2 = order[3], b2 = order[4];
+      const k2 = a2 < b2 ? (a2 + "-" + b2) : (b2 + "-" + a2);
+      r1PairCnt[k2] = (r1PairCnt[k2] || 0) + 1;
     }}
   }}
 
@@ -1437,7 +1494,15 @@ function runSimulation(curState) {{
     }});
   }}
 
-  return {{ results, unpickedGames, untypedGames }};
+  const r1Matchups = Object.keys(r1PairCnt)
+    .map(k => {{
+      const [i1, i2] = k.split("-").map(Number);
+      return {{ t1: TEAMS[i1].name, t2: TEAMS[i2].name, p: r1PairCnt[k] / N_SIM }};
+    }})
+    .filter(m => m.p >= 0.005)
+    .sort((a, b) => b.p - a.p);
+
+  return {{ results, r1Matchups, unpickedGames, untypedGames }};
 }}
 
 function fmtDelta(curP, baseP, invertColor) {{
@@ -1576,6 +1641,20 @@ function renderAll() {{
       ${{tieWarn(r10, r11)}}
     </div>
   `;
+
+  // 2b. First-Round Playoff Matchup Odds (QF1 #3v#6 & QF2 #4v#5)
+  const r1Box = document.getElementById("pmR1Odds");
+  if (r1Box && sim.r1Matchups && sim.r1Matchups.length > 0) {{
+    r1Box.style.display = "block";
+    const pills = sim.r1Matchups.slice(0, 12).map(m => {{
+      const pct = m.p >= 0.9995 ? "100%" : (m.p * 100.0).toFixed(1) + "%";
+      const ml = m.p >= 0.9995 ? "LOCKED" : probToML(m.p, false, false, false);
+      return `<div class="pm-r1-pill"><span class="pm-r1-pair">${{m.t1}} vs. ${{m.t2}}</span><span class="pm-r1-prob">${{pct}} <span class="pm-r1-ml">(${{ml}})</span></span></div>`;
+    }}).join("");
+    r1Box.innerHTML = `<div class="pm-r1-hdr"><span>First-Round Playoff Matchup Odds (Week 15)</span><span class="sub">#3 vs #6 &amp; #4 vs #5 pairings (&ge;0.5%)</span></div><div class="pm-r1-grid">${{pills}}</div>`;
+  }} else if (r1Box) {{
+    r1Box.style.display = "none";
+  }}
 
   // 3. Sync Matchup Cards
   GAMES.forEach((gm, g) => {{
@@ -1775,6 +1854,15 @@ if (HAS_LIVE) {{
   modeLiveBtn.style.display = "inline-block";
   modeLiveBtn.classList.add("active");
   modePpgBtn.classList.remove("active");
+  modeCoinBtn.classList.remove("active");
+}}
+
+function computePreLiveBaseline() {{
+  const prevMode = simMode;
+  simMode = "coin";
+  const b = runSimulation(makeCleanState());
+  simMode = prevMode;
+  return b;
 }}
 
 function setSimMode(newMode) {{
@@ -1783,7 +1871,7 @@ function setSimMode(newMode) {{
   modeLiveBtn.classList.toggle("active", newMode === "live");
   modePpgBtn.classList.toggle("active", newMode === "ppg");
   modeCoinBtn.classList.toggle("active", newMode === "coin");
-  baseline = runSimulation(makeInitialState());
+  baseline = (newMode === "live") ? computePreLiveBaseline() : runSimulation(makeCleanState());
   renderAll();
 }}
 
@@ -1842,9 +1930,9 @@ document.getElementById("btnRand").addEventListener("click", () => {{
   renderAll();
 }});
 
-// Initial boot: baseline = current live state (if live loaded) or clean pre-week state
+// Initial boot: always anchor baseline to clean pre-live Site Default (50/50) so Live ESPN pull shows odds movement
 buildMatchupsDOM();
-baseline = runSimulation(makeInitialState());
+baseline = HAS_LIVE ? computePreLiveBaseline() : runSimulation(makeCleanState());
 renderAll();
 </script>
 </body>
