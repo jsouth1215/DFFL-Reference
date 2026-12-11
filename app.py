@@ -148,6 +148,26 @@ def apply_competition_rank(df, score_col, round_digits=2):
     df['Rank'] = ranks
     return df
 
+def slice_top_n_with_ties(df, score_col, n, round_digits=2):
+    if df.empty or len(df) <= n or score_col not in df.columns:
+        return df.reset_index(drop=True)
+    df_r = df.reset_index(drop=True)
+    cutoff_val = df_r.iloc[n - 1][score_col]
+    if pd.isna(cutoff_val):
+        return df_r.head(n).reset_index(drop=True)
+    c_key = round(float(cutoff_val), round_digits) if round_digits is not None and isinstance(cutoff_val, (int, float)) else cutoff_val
+    end_idx = n
+    while end_idx < len(df_r):
+        v = df_r.iloc[end_idx][score_col]
+        if pd.isna(v):
+            break
+        v_key = round(float(v), round_digits) if round_digits is not None and isinstance(v, (int, float)) else v
+        if v_key == c_key:
+            end_idx += 1
+        else:
+            break
+    return df_r.iloc[:end_idx].reset_index(drop=True)
+
 NFL_32_DEFENSES = [
     ("Arizona Cardinals", ["CARDINALS"], ["ARI"]),
     ("Atlanta Falcons", ["FALCONS"], ["ATL"]),
@@ -2747,11 +2767,18 @@ elif active_tab == "Franchise":
         szn_stats['Weekly Last Place Finishes'] = szn_stats['Season'].apply(lambda s: int(lp_by_szn.get(str(s).replace('.0', '').strip(), 0)))
 
         all_reg['Weekly_Rank'] = all_reg.groupby(['Season_Str', 'Week_Num'])['Actual_Points'].rank(ascending=False, method='average')
+        all_reg['Weekly_PA_Rank'] = all_reg.groupby(['Season_Str', 'Week_Num'])['Opp_Points'].rank(ascending=False, method='average')
         all_reg['N_Teams'] = all_reg.groupby(['Season_Str', 'Week_Num'])['Team_Name'].transform('count')
         all_reg['Exp_Win'] = all_reg.apply(lambda r: (r['N_Teams'] - r['Weekly_Rank']) / (r['N_Teams'] - 1) if r['N_Teams'] > 1 else 0.0, axis=1)
-        xw = all_reg.groupby(['Season_Str', 'Team_Name'])['Exp_Win'].sum().reset_index()
-        xw_team = xw[xw['Team_Name'] == selected_team].rename(columns={'Season_Str': 'Season', 'Exp_Win': 'Exp_Win_Total'})
-        szn_stats = pd.merge(szn_stats, xw_team[['Season', 'Exp_Win_Total']], on='Season', how='left')
+        xw = all_reg.groupby(['Season_Str', 'Team_Name']).agg(
+            Exp_Win_Total=('Exp_Win', 'sum'),
+            Avg_Wk_PF_Rk_Num=('Weekly_Rank', 'mean'),
+            Avg_Wk_PA_Rk_Num=('Weekly_PA_Rank', 'mean')
+        ).reset_index()
+        xw_team = xw[xw['Team_Name'] == selected_team].rename(columns={'Season_Str': 'Season'})
+        szn_stats = pd.merge(szn_stats, xw_team[['Season', 'Exp_Win_Total', 'Avg_Wk_PF_Rk_Num', 'Avg_Wk_PA_Rk_Num']], on='Season', how='left')
+        szn_stats['Avg Wk PF Rk'] = szn_stats['Avg_Wk_PF_Rk_Num'].apply(lambda x: f"{float(x):.2f}" if pd.notna(x) else "-")
+        szn_stats['Avg Wk PA Rk'] = szn_stats['Avg_Wk_PA_Rk_Num'].apply(lambda x: f"{float(x):.2f}" if pd.notna(x) else "-")
         szn_stats['Expected Wins'] = szn_stats['Exp_Win_Total'].fillna(0).apply(lambda x: f"{x:.1f}")
         szn_stats['Luck Factor'] = szn_stats.apply(lambda r: "0.0" if pd.isna(r['Exp_Win_Total']) or abs(r['W']-r['Exp_Win_Total'])<0.05 else f"{r['W']-r['Exp_Win_Total']:+.1f}", axis=1)
 
@@ -2772,7 +2799,7 @@ elif active_tab == "Franchise":
         szn_stats = szn_stats.sort_values('Season_Sort', ascending=False).reset_index(drop=True)
         disp_cols = [
             'Season', 'W', 'L', 'Standings Finish', 'Playoff Outcome',
-            'PF', 'PF/G', 'PF Rank', 'PA', 'PA/G', 'PA Rank',
+            'PF', 'PF/G', 'PF Rank', 'Avg Wk PF Rk', 'PA', 'PA/G', 'PA Rank', 'Avg Wk PA Rk',
             'Expected Wins', 'Luck Factor', 'Weekly Bags', 'Weekly Last Place Finishes',
             'Longest Win Streak', 'Longest Losing Streak', 'Top QB', 'Top RB', 'Top WR', 'Top TE'
         ]
@@ -3141,7 +3168,7 @@ elif active_tab == "Schedule":
         reg_szn = games[(games['Season'] == s_str) & (games['Game_Type'] == 1)].copy()
         swap_display_mode = st.radio(
             "What-If View:",
-            ["Single Schedule Breakdown", "Full 12x12 Schedule Matrix"],
+            ["Everyone vs. One Schedule", "One Team vs. Every Schedule", "Full 12x12 Schedule Matrix"],
             horizontal=True,
             key="sched_swap_disp_mode"
         )
@@ -3152,7 +3179,7 @@ elif active_tab == "Schedule":
             actual_recs = reg_szn.groupby('Team_Name').agg(W=('W', 'sum'), L=('L', 'sum'), T=('T', 'sum'), PF=('Actual_Points', 'sum')).to_dict('index')
             all_szn_teams = sorted(reg_szn['Team_Name'].dropna().unique().tolist())
 
-            if swap_display_mode == "Single Schedule Breakdown":
+            if swap_display_mode == "Everyone vs. One Schedule":
                 target_sched = reg_szn[reg_szn['Team_Name'] == s_team].sort_values('Week_Num')
                 if target_sched.empty:
                     st.info(f"No regular season schedule found for {s_team} in {s_str}.")
@@ -3200,6 +3227,53 @@ elif active_tab == "Schedule":
                     disp_swap_cols = ['Rank', 'Team', f"Record w/ {s_team}'s Schedule", 'Win %', 'Actual Record', 'Win Delta', 'PF', 'Hypothetical PA']
                     hl_swap = lambda r: ['background-color: #eff6ff; font-weight: 700;' if str(r.get('Team', '')) == s_team else '' for _ in r.index]
                     render_html_table(swap_df[disp_swap_cols], highlight_fn=hl_swap)
+            elif swap_display_mode == "One Team vs. Every Schedule":
+                st.markdown(f"### What If **{s_team}** Played Everyone Else's {s_str} Schedule?")
+                st.caption(f"Shows **{s_team}'s** hypothetical regular-season record if they played each manager's weekly schedule. Weeks where **{s_team}** would face themselves result in a natural Tie (`T`).")
+                s_act = actual_recs.get(s_team, {'W': 0, 'L': 0, 'T': 0, 'PF': 0.0})
+                s_act_w, s_act_l, s_act_t = int(s_act['W']), int(s_act['L']), int(s_act['T'])
+                sched_by_owner_1 = {
+                    tm: [(int(r['Week_Num']), str(r['Opponent_Team_Name']).strip()) for _, r in reg_szn[reg_szn['Team_Name'] == tm].sort_values('Week_Num').iterrows()]
+                    for tm in all_szn_teams
+                }
+                vs_rows = []
+                for sched_tm in all_szn_teams:
+                    hw, hl, ht, h_pa = 0, 0, 0, 0.0
+                    for wk_n, opp_tm in sched_by_owner_1.get(sched_tm, []):
+                        my_pts = pts_lookup.get((wk_n, s_team))
+                        opp_pts = pts_lookup.get((wk_n, opp_tm))
+                        if my_pts is None or opp_pts is None:
+                            continue
+                        h_pa += opp_pts
+                        if opp_tm == s_team or abs(my_pts - opp_pts) < 1e-6:
+                            ht += 1
+                        elif my_pts > opp_pts:
+                            hw += 1
+                        else:
+                            hl += 1
+                    gp = hw + hl + ht
+                    win_pct = (hw + 0.5 * ht) / gp if gp > 0 else 0.0
+                    hyp_str = f"{hw}-{hl}" + (f"-{ht}" if ht > 0 else "")
+                    o_act = actual_recs.get(sched_tm, {'W': 0, 'L': 0, 'T': 0, 'PF': 0.0})
+                    o_act_str = f"{int(o_act['W'])}-{int(o_act['L'])}" + (f"-{int(o_act['T'])}" if int(o_act['T']) > 0 else "")
+                    w_diff = (hw + 0.5 * ht) - (s_act_w + 0.5 * s_act_t)
+                    diff_str = "0.0" if abs(w_diff) < 0.05 else f"{w_diff:+.1f}"
+                    vs_rows.append({
+                        'Schedule Owner': sched_tm,
+                        f"{s_team}'s Record": hyp_str,
+                        'Hyp_W': hw,
+                        'Win_Pct_Num': win_pct,
+                        'Win %': f"{win_pct:.3f}".replace("0.", ".", 1) if win_pct < 1 else f"{win_pct:.3f}",
+                        'Win Delta': diff_str,
+                        'Owner Actual Record': o_act_str,
+                        'Hyp_PA_Num': h_pa,
+                        'Hypothetical PA': f"{h_pa:.1f}"
+                    })
+                vs_df = pd.DataFrame(vs_rows).sort_values(['Win_Pct_Num', 'Hyp_W', 'Hyp_PA_Num'], ascending=[False, False, True]).reset_index(drop=True)
+                vs_df['Rank'] = (vs_df.index + 1).map(format_ordinal)
+                disp_vs_cols = ['Rank', 'Schedule Owner', f"{s_team}'s Record", 'Win %', 'Win Delta', 'Owner Actual Record', 'Hypothetical PA']
+                hl_vs = lambda r: ['background-color: #eff6ff; font-weight: 700;' if str(r.get('Schedule Owner', '')) == s_team else '' for _ in r.index]
+                render_html_table(vs_df[disp_vs_cols], highlight_fn=hl_vs)
             else:
                 st.markdown(f"### {s_str} Full Schedule Swap Matrix (All Teams vs. All Schedules)")
                 st.caption("Rows = **Manager's Actual Weekly Scores**. Columns = **Whose Schedule They Played**. Highlighted diagonal cells show each manager's actual record. Bottom row shows the **average winning %** across all managers playing that schedule (lower = tougher schedule).")
@@ -3567,6 +3641,7 @@ elif active_tab == "Standings":
         sel_wk = st.slider("Standings Through Week:", min_value=1, max_value=max_wk, value=max_wk)
         szn_games = szn_data[szn_data['Week_Num'] <= sel_wk].copy()
         szn_games['Weekly_Rank'] = szn_games.groupby('Week_Num')['Actual_Points'].rank(ascending=False, method='average')
+        szn_games['Weekly_PA_Rank'] = szn_games.groupby('Week_Num')['Opp_Points'].rank(ascending=False, method='average')
         szn_games['N_Teams'] = szn_games.groupby('Week_Num')['Team_Name'].transform('count')
         szn_games['Exp_Win'] = szn_games.apply(lambda r: (r['N_Teams'] - r['Weekly_Rank']) / (r['N_Teams'] - 1) if r['N_Teams'] > 1 else 0.0, axis=1)
 
@@ -3594,7 +3669,9 @@ elif active_tab == "Standings":
         stnd = szn_games.groupby('Team_Name').agg(
             W=('W', 'sum'), L=('L', 'sum'), T=('T', 'sum'),
             PF=('Actual_Points', 'sum'), PA=('Opp_Points', 'sum'),
-            Exp_Win_Total=('Exp_Win', 'sum')
+            Exp_Win_Total=('Exp_Win', 'sum'),
+            Avg_Wk_PF_Rk_Num=('Weekly_Rank', 'mean'),
+            Avg_Wk_PA_Rk_Num=('Weekly_PA_Rank', 'mean')
         ).reset_index()
 
         stnd['GP'] = stnd['W'] + stnd['L'] + stnd['T']
@@ -3609,10 +3686,12 @@ elif active_tab == "Standings":
         stnd['PF'] = stnd['PF'].apply(lambda x: f"{float(x):.1f}")
         stnd['PA'] = stnd['PA'].apply(lambda x: f"{float(x):.1f}")
         stnd['Weekly Bags'] = stnd['Team_Name'].map(bags_dict).fillna(0).astype(int)
+        stnd['Avg Wk PF Rk'] = stnd['Avg_Wk_PF_Rk_Num'].apply(lambda x: f"{float(x):.2f}")
+        stnd['Avg Wk PA Rk'] = stnd['Avg_Wk_PA_Rk_Num'].apply(lambda x: f"{float(x):.2f}")
         stnd['Expected Wins'] = stnd['Exp_Win_Total'].apply(lambda x: f"{float(x):.1f}")
         stnd['Luck Factor'] = stnd.apply(lambda r: "0.0" if abs(r['W']-r['Exp_Win_Total'])<0.05 else f"{r['W']-r['Exp_Win_Total']:+.1f}", axis=1)
 
-        cols_disp = ['Rank', 'Team_Name', 'W', 'L', 'T', 'Win %', 'Streak', 'PF', 'PF/G', 'PA', 'PA/G', 'Weekly Bags', 'Expected Wins', 'Luck Factor']
+        cols_disp = ['Rank', 'Team_Name', 'W', 'L', 'T', 'Win %', 'Streak', 'PF', 'PF/G', 'Avg Wk PF Rk', 'PA', 'PA/G', 'Avg Wk PA Rk', 'Weekly Bags', 'Expected Wins', 'Luck Factor']
         hl_stnd = lambda row: ['background-color: #ebebeb; color: #888888;' if (szn_str_clean in ['2017', '2018'] and c == 'Weekly Bags') else '' for c in row.index]
 
         stnd_tab_mode = st.radio(
@@ -3735,10 +3814,13 @@ elif active_tab == "Records":
             "Most Points Per Game in a Season",
             "Least Points Per Game in a Season",
             "Most & Least PPG in a Season by Position",
+            "Best & Worst Avg Weekly PF & PA Rank",
             "Best & Worst Season Winning Percentage",
             "Longest Win Streak",
             "Longest Losing Streak",
+            "Most Consecutive 100+ Point Games",
             "Weekly Bag & Last Place Streaks",
+            "Top / Bottom N Weekly Scoring Streaks",
             "Playoff Odds Comebacks & Collapses",
             "Highest Season Luck Factor",
             "Lowest Season Luck Factor"
@@ -3788,6 +3870,7 @@ elif active_tab == "Records":
     if not all_reg.empty:
         all_reg['Season_Str'] = all_reg['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
         all_reg['Weekly_Rank'] = all_reg.groupby(['Season_Str', 'Week_Num'])['Actual_Points'].rank(ascending=False, method='average')
+        all_reg['Weekly_PA_Rank'] = all_reg.groupby(['Season_Str', 'Week_Num'])['Opp_Points'].rank(ascending=False, method='average')
         all_reg['N_Teams'] = all_reg.groupby(['Season_Str', 'Week_Num'])['Team_Name'].transform('count')
         all_reg['Exp_Win'] = all_reg.apply(lambda r: (r['N_Teams'] - r['Weekly_Rank']) / (r['N_Teams'] - 1) if r['N_Teams'] > 1 else 0.0, axis=1)
 
@@ -3796,7 +3879,10 @@ elif active_tab == "Records":
             L=('L', 'sum'),
             T=('T', 'sum'),
             PF=('Actual_Points', 'sum'),
+            PA=('Opp_Points', 'sum'),
             Exp_Win_Total=('Exp_Win', 'sum'),
+            Avg_Wk_PF_Rk_Num=('Weekly_Rank', 'mean'),
+            Avg_Wk_PA_Rk_Num=('Weekly_PA_Rank', 'mean'),
             Games_Count=('W', 'count')
         ).reset_index()
         s_agg['Record'] = s_agg.apply(lambda r: f"{int(r['W'])}-{int(r['L'])}" + (f"-{int(r['T'])}" if r['T']>0 else ""), axis=1)
@@ -3806,6 +3892,10 @@ elif active_tab == "Records":
         s_agg['PF_Formatted'] = s_agg['PF'].apply(lambda x: f"{float(x):.1f}")
         s_agg['PPG_Num'] = s_agg['PF'] / s_agg['Games_Count']
         s_agg['PF/G'] = s_agg['PPG_Num'].apply(lambda x: f"{float(x):.1f}")
+        s_agg['PAG_Num'] = s_agg['PA'] / s_agg['Games_Count']
+        s_agg['PA/G'] = s_agg['PAG_Num'].apply(lambda x: f"{float(x):.1f}")
+        s_agg['Avg Wk PF Rk'] = s_agg['Avg_Wk_PF_Rk_Num'].apply(lambda x: f"{float(x):.2f}")
+        s_agg['Avg Wk PA Rk'] = s_agg['Avg_Wk_PA_Rk_Num'].apply(lambda x: f"{float(x):.2f}")
         s_agg['Regular Season Finish'] = s_agg.apply(lambda r: rs_map.get((str(r['Season_Str']).strip(), str(r['Team_Name']).strip()), ""), axis=1)
         s_agg['Playoff Outcome'] = s_agg.apply(lambda r: po_map.get((str(r['Season_Str']).strip(), str(r['Team_Name']).strip()), ""), axis=1)
         s_agg = s_agg.rename(columns={'Season_Str': 'Season', 'Team_Name': 'Team'})
@@ -3917,7 +4007,8 @@ elif active_tab == "Records":
     elif rec_type == "Highest Scoring Weeks":
         df = games[games['Game_Type'].isin([1, 2])].copy()
         df['Points_Num'] = pd.to_numeric(df['Actual_Points'], errors='coerce')
-        df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[False, False, False]).head(15).reset_index(drop=True)
+        df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[False, False, False]).reset_index(drop=True)
+        df = slice_top_n_with_ties(df, 'Points_Num', 15, round_digits=1)
         df = apply_competition_rank(df, 'Points_Num', round_digits=1)
         df['Points'] = df.apply(lambda r: make_box_link(f"{float(r['Points_Num']):.1f}", r['Season'], r['Week'], r['Team_Name']), axis=1)
         df['Opponent Score'] = pd.to_numeric(df['Opp_Points'], errors='coerce').apply(lambda x: f"{float(x):.1f}" if pd.notna(x) else "-")
@@ -3927,7 +4018,8 @@ elif active_tab == "Records":
     elif rec_type == "Lowest Scoring Weeks":
         df = games[(games['Actual_Points'] > 0) & (games['Game_Type'].isin([1, 2]))].copy()
         df['Points_Num'] = pd.to_numeric(df['Actual_Points'], errors='coerce')
-        df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[True, False, False]).head(15).reset_index(drop=True)
+        df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[True, False, False]).reset_index(drop=True)
+        df = slice_top_n_with_ties(df, 'Points_Num', 15, round_digits=1)
         df = apply_competition_rank(df, 'Points_Num', round_digits=1)
         df['Points'] = df.apply(lambda r: make_box_link(f"{float(r['Points_Num']):.1f}", r['Season'], r['Week'], r['Team_Name']), axis=1)
         df['Opponent Score'] = pd.to_numeric(df['Opp_Points'], errors='coerce').apply(lambda x: f"{float(x):.1f}" if pd.notna(x) else "-")
@@ -3937,7 +4029,8 @@ elif active_tab == "Records":
     elif rec_type == "Highest Scoring Losses":
         df = games[(games['L'] == 1) & (games['Game_Type'].isin([1, 2]))].copy()
         df['Points_Num'] = pd.to_numeric(df['Actual_Points'], errors='coerce')
-        df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[False, False, False]).head(15).reset_index(drop=True)
+        df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[False, False, False]).reset_index(drop=True)
+        df = slice_top_n_with_ties(df, 'Points_Num', 15, round_digits=1)
         df = apply_competition_rank(df, 'Points_Num', round_digits=1)
         df['Loser Pts'] = df.apply(lambda r: make_box_link(f"{float(r['Points_Num']):.1f}", r['Season'], r['Week'], r['Team_Name']), axis=1)
         df['Winner Pts'] = df.apply(lambda r: make_box_link(f"{float(r['Opp_Points']):.1f}", r['Season'], r['Week'], r['Opponent_Team_Name']), axis=1)
@@ -3947,7 +4040,8 @@ elif active_tab == "Records":
     elif rec_type == "Lowest Scoring Wins":
         df = games[(games['W'] == 1) & (games['Actual_Points'] > 0) & (games['Game_Type'].isin([1, 2]))].copy()
         df['Points_Num'] = pd.to_numeric(df['Actual_Points'], errors='coerce')
-        df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[True, False, False]).head(15).reset_index(drop=True)
+        df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[True, False, False]).reset_index(drop=True)
+        df = slice_top_n_with_ties(df, 'Points_Num', 15, round_digits=1)
         df = apply_competition_rank(df, 'Points_Num', round_digits=1)
         df['Winner Pts'] = df.apply(lambda r: make_box_link(f"{float(r['Points_Num']):.1f}", r['Season'], r['Week'], r['Team_Name']), axis=1)
         df['Loser Pts'] = df.apply(lambda r: make_box_link(f"{float(r['Opp_Points']):.1f}", r['Season'], r['Week'], r['Opponent_Team_Name']), axis=1)
@@ -4030,7 +4124,8 @@ elif active_tab == "Records":
                     })
 
                 if _tg_rows:
-                    _tg_df = pd.DataFrame(_tg_rows).sort_values(['TG_Num', 'Season'], ascending=[False, False]).head(25).reset_index(drop=True)
+                    _tg_df = pd.DataFrame(_tg_rows).sort_values(['TG_Num', 'Season'], ascending=[False, False]).reset_index(drop=True)
+                    _tg_df = slice_top_n_with_ties(_tg_df, 'TG_Num', 25, round_digits=1)
                     _tg_df = apply_competition_rank(_tg_df, 'TG_Num', round_digits=1)
                     render_html_table(
                         _tg_df[['Rank', 'Season', 'Week', 'Team', 'Starters', 'Pts by Thanksgiving', 'Final Score', 'Opponent', 'Outcome', 'Thanksgiving Starters']],
@@ -4095,7 +4190,8 @@ elif active_tab == "Records":
         df = games[games['Is_High_Scorer']].copy()
         if not df.empty:
             df['Points_Num'] = pd.to_numeric(df['Actual_Points'], errors='coerce')
-            df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[True, False, False]).head(15).reset_index(drop=True)
+            df = df.sort_values(['Points_Num', 'Season_Num', 'Week_Num'], ascending=[True, False, False]).reset_index(drop=True)
+            df = slice_top_n_with_ties(df, 'Points_Num', 15, round_digits=1)
             df = apply_competition_rank(df, 'Points_Num', round_digits=1)
             df['Points'] = df.apply(lambda r: make_box_link(f"{float(r['Points_Num']):.1f}", r['Season'], r['Week'], r['Team_Name']), axis=1)
             render_html_table(df[['Rank', 'Season', 'Week', 'Team_Name', 'Points', 'Opponent_Team_Name']].rename(columns={'Team_Name': 'Team', 'Opponent_Team_Name': 'Opponent'}))
@@ -4112,7 +4208,8 @@ elif active_tab == "Records":
     elif rec_type == "Biggest Blowouts":
         df = games[(games['W'] == 1) & (games['Game_Type'].isin([1, 2]))].copy()
         df['Margin_Num'] = pd.to_numeric(df['Margin'], errors='coerce')
-        df = df.sort_values(['Margin_Num', 'Season_Num', 'Week_Num'], ascending=[False, False, False]).head(15).reset_index(drop=True)
+        df = df.sort_values(['Margin_Num', 'Season_Num', 'Week_Num'], ascending=[False, False, False]).reset_index(drop=True)
+        df = slice_top_n_with_ties(df, 'Margin_Num', 15, round_digits=1)
         df = apply_competition_rank(df, 'Margin_Num', round_digits=1)
         df['Winner Pts'] = df['Actual_Points'].apply(lambda x: f"{float(x):.1f}")
         df['Loser Pts'] = df['Opp_Points'].apply(lambda x: f"{float(x):.1f}")
@@ -4163,7 +4260,8 @@ elif active_tab == "Records":
 
     elif rec_type == "Most Points Per Game in a Season":
         if not s_agg.empty:
-            top = s_agg.sort_values(['PPG_Num', 'Season'], ascending=[False, False]).head(15).reset_index(drop=True)
+            top = s_agg.sort_values(['PPG_Num', 'Season'], ascending=[False, False]).reset_index(drop=True)
+            top = slice_top_n_with_ties(top, 'PPG_Num', 15, round_digits=1)
             top = apply_competition_rank(top, 'PPG_Num', round_digits=1)
             top['Season_Display'] = top['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
             render_html_table(
@@ -4175,7 +4273,8 @@ elif active_tab == "Records":
 
     elif rec_type == "Least Points Per Game in a Season":
         if not s_agg.empty:
-            low = s_agg[s_agg['Season'] != '2017'].sort_values(['PPG_Num', 'Season'], ascending=[True, False]).head(20).reset_index(drop=True)
+            low = s_agg[s_agg['Season'] != '2017'].sort_values(['PPG_Num', 'Season'], ascending=[True, False]).reset_index(drop=True)
+            low = slice_top_n_with_ties(low, 'PPG_Num', 20, round_digits=1)
             low = apply_competition_rank(low, 'PPG_Num', round_digits=1)
             low['Season_Display'] = low['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
             render_html_table(
@@ -4251,7 +4350,8 @@ elif active_tab == "Records":
             sort_col_pp = 'PPG_Num' if pos_rec_metric == "Points Per Game (PPG)" else 'PPS_Num'
             asc_pp = (pos_rec_dir == "Least")
             lim_pp = 20 if asc_pp else 15
-            ranked_pp = res_pp.sort_values([sort_col_pp, 'Season_Str'], ascending=[asc_pp, False]).head(lim_pp).reset_index(drop=True)
+            ranked_pp = res_pp.sort_values([sort_col_pp, 'Season_Str'], ascending=[asc_pp, False]).reset_index(drop=True)
+            ranked_pp = slice_top_n_with_ties(ranked_pp, sort_col_pp, lim_pp, round_digits=1)
             ranked_pp = apply_competition_rank(ranked_pp, sort_col_pp, round_digits=1)
             ranked_pp['Season_Display'] = ranked_pp['Season_Str'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
             ranked_pp[f'{pos_rec_sel} PPG'] = ranked_pp['PPG_Num'].apply(lambda x: f"{float(x):.1f}")
@@ -4417,6 +4517,167 @@ elif active_tab == "Records":
             )
         else:
             st.info("No 2+ week Weekly Last Place streaks recorded since 2017.")
+
+    elif rec_type == "Best & Worst Avg Weekly PF & PA Rank":
+        st.write("### Best & Worst Season Average Weekly PF & PA Rank")
+        st.caption("Average weekly scoring rank across all regular-season games in a season (`1.00` = #1 weekly scorer every week). For **PA Rank**, lower = faced tougher weekly opponents; higher = faced weaker weekly opponents.")
+        if not s_agg.empty:
+            c_rk1, c_rk2 = st.columns(2)
+            with c_rk1:
+                rk_metric = st.radio("Metric:", ["Avg Weekly PF Rank (Own Scoring)", "Avg Weekly PA Rank (Opponent Scoring)"], horizontal=True, key="rec_avg_rk_metric")
+            with c_rk2:
+                if "PF" in rk_metric:
+                    rk_dir = st.radio("Ranking:", ["Best (Lowest Avg Rank)", "Worst (Highest Avg Rank)"], horizontal=True, key="rec_avg_rk_dir_pf")
+                    sort_col = 'Avg_Wk_PF_Rk_Num'
+                    disp_col = 'Avg Wk PF Rk'
+                    pts_col = 'PF/G'
+                    asc_rk = ("Best" in rk_dir)
+                else:
+                    rk_dir = st.radio("Ranking:", ["Toughest Schedule (Lowest Opp Rank)", "Easiest Schedule (Highest Opp Rank)"], horizontal=True, key="rec_avg_rk_dir_pa")
+                    sort_col = 'Avg_Wk_PA_Rk_Num'
+                    disp_col = 'Avg Wk PA Rk'
+                    pts_col = 'PA/G'
+                    asc_rk = ("Toughest" in rk_dir)
+            rk_df = s_agg.sort_values([sort_col, 'Season'], ascending=[asc_rk, False]).reset_index(drop=True)
+            rk_df = slice_top_n_with_ties(rk_df, sort_col, 15, round_digits=2)
+            rk_df = apply_competition_rank(rk_df, sort_col, round_digits=2)
+            has_26 = any(rk_df['Season'].astype(str) == '2026')
+            rk_df['Season'] = rk_df['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
+            render_html_table(rk_df[['Rank', 'Season', 'Team', 'Record', disp_col, pts_col, 'Regular Season Finish', 'Playoff Outcome']])
+            if has_26:
+                st.caption("*2026 season currently in progress.")
+        else:
+            st.info("No season records available.")
+
+    elif rec_type == "Most Consecutive 100+ Point Games":
+        st.write("### Most Consecutive Games Scoring 100+ Points (≥ 100.0)")
+        st.caption("Includes Regular Season, Playoffs, and Playoff Byes (`Game_Type` 1, 2, 4). Excludes Consolation / Last Place games (`Game_Type` 3).")
+        st_mode_100 = st.radio("Streak Scope:", ["Spanning Across Seasons", "Single Season Only"], horizontal=True, key="rec_100pt_scope")
+        elig_100 = games[games['Game_Type'].isin([1, 2, 4])].copy()
+        if not elig_100.empty:
+            elig_100['Season_Str'] = elig_100['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+            elig_100['Season_Int'] = pd.to_numeric(elig_100['Season_Str'], errors='coerce').fillna(0).astype(int)
+            elig_100 = elig_100.sort_values(['Team_Name', 'Season_Int', 'Week_Num', 'Game_Type'])
+            max_szn_100 = int(elig_100['Season_Int'].max())
+            max_wk_100 = int(elig_100[elig_100['Season_Int'] == max_szn_100]['Week_Num'].max())
+
+            st_rows_100 = []
+            grp_keys = ['Team_Name'] if st_mode_100 == "Spanning Across Seasons" else ['Team_Name', 'Season_Str']
+            for gk, grp in elig_100.groupby(grp_keys):
+                tm_n = gk if isinstance(gk, str) else gk[0]
+                curr = []
+                for _, r in grp.iterrows():
+                    pts_f = float(r['Actual_Points'])
+                    szn_i = int(r['Season_Int'])
+                    wk_i = int(r['Week_Num'])
+                    gt_i = int(r['Game_Type'])
+                    if round(pts_f, 2) >= 100.0:
+                        curr.append((szn_i, wk_i, gt_i, pts_f))
+                    else:
+                        if len(curr) >= 3:
+                            st_rows_100.append((tm_n, curr, False))
+                        curr = []
+                if len(curr) >= 3:
+                    last_s, last_w, _, _ = curr[-1]
+                    is_act = (last_s == max_szn_100 and last_w == max_wk_100)
+                    st_rows_100.append((tm_n, curr, is_act))
+
+            out_100 = []
+            for tm_n, seq, is_act in st_rows_100:
+                pts_list = [x[3] for x in seq]
+                s0, w0 = seq[0][0], seq[0][1]
+                s1, w1 = seq[-1][0], seq[-1][1]
+                span_str = f"{s0} Wk {w0} – {s1} Wk {w1}" if s0 != s1 else f"{s0} (Wk {w0} – Wk {w1})"
+                if is_act:
+                    span_str += " (Active)"
+                out_100.append({
+                    'Team': tm_n,
+                    'Streak': len(seq),
+                    'Span': span_str,
+                    'Avg PPG': f"{sum(pts_list)/len(pts_list):.1f}",
+                    'Min / Max': f"{min(pts_list):.1f} / {max(pts_list):.1f}",
+                    'Start_Sort': s0 * 100 + w0,
+                    'Is_Active': is_act
+                })
+            if out_100:
+                df_100 = pd.DataFrame(out_100).sort_values(['Streak', 'Start_Sort'], ascending=[False, False]).reset_index(drop=True)
+                df_100 = slice_top_n_with_ties(df_100, 'Streak', 20, round_digits=0)
+                df_100 = apply_competition_rank(df_100, 'Streak', round_digits=0)
+                render_html_table(
+                    df_100[['Rank', 'Team', 'Streak', 'Span', 'Avg PPG', 'Min / Max']],
+                    highlight_fn=lambda r: ['font-style: italic; color: #1e3a8a;' if '(Active)' in str(r.get('Span', '')) else '' for _ in r.index]
+                )
+            else:
+                st.info("No 3+ game 100+ point streaks found.")
+        else:
+            st.info("No eligible games available.")
+
+    elif rec_type == "Top / Bottom N Weekly Scoring Streaks":
+        st.write("### Top / Bottom N Weekly Scoring Streaks (Single Season)")
+        st.caption("Consecutive regular-season weeks finishing inside the league's Top N or Bottom N weekly scorers (2017+; streaks reset each season).")
+        c_tb1, c_tb2 = st.columns(2)
+        with c_tb1:
+            tb_dir = st.radio("Direction:", ["Top N Scorers", "Bottom N Scorers"], horizontal=True, key="rec_topbot_dir")
+        with c_tb2:
+            tb_n = st.radio("Weekly Rank Cutoff (N):", [2, 3, 4, 5, 6], horizontal=True, key="rec_topbot_n")
+
+        reg_tb = games[(games['Game_Type'] == 1) & (games['Season_Num'] >= 2017)].copy()
+        if not reg_tb.empty:
+            reg_tb['Season_Str'] = reg_tb['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+            reg_tb['PF_Rk_Min'] = reg_tb.groupby(['Season_Str', 'Week_Num'])['Actual_Points'].rank(ascending=False, method='min').astype(int)
+            reg_tb['Bot_Rk_Min'] = reg_tb.groupby(['Season_Str', 'Week_Num'])['Actual_Points'].rank(ascending=True, method='min').astype(int)
+            if tb_dir == "Top N Scorers":
+                reg_tb['Flag'] = reg_tb['PF_Rk_Min'] <= int(tb_n)
+            else:
+                reg_tb['Flag'] = reg_tb['Bot_Rk_Min'] <= int(tb_n)
+
+            tb_out = []
+            for (szn_s, tm_n), grp in reg_tb.sort_values('Week_Num').groupby(['Season_Str', 'Team_Name']):
+                curr = []
+                prev_wk = None
+                for _, r in grp.iterrows():
+                    wk_i = int(r['Week_Num'])
+                    pts_f = float(r['Actual_Points'])
+                    rk_i = int(r['PF_Rk_Min'])
+                    if bool(r['Flag']):
+                        if curr and prev_wk is not None and wk_i == prev_wk + 1:
+                            curr.append((wk_i, rk_i, pts_f))
+                        else:
+                            if len(curr) >= 2:
+                                tb_out.append((szn_s, tm_n, curr))
+                            curr = [(wk_i, rk_i, pts_f)]
+                    else:
+                        if len(curr) >= 2:
+                            tb_out.append((szn_s, tm_n, curr))
+                        curr = []
+                    prev_wk = wk_i
+                if len(curr) >= 2:
+                    tb_out.append((szn_s, tm_n, curr))
+
+            tb_rows = []
+            for szn_s, tm_n, seq in tb_out:
+                tb_rows.append({
+                    'Season': f"{szn_s}*" if szn_s == '2026' else szn_s,
+                    'Season_Sort': int(szn_s) if str(szn_s).isdigit() else 0,
+                    'Start_Wk': int(seq[0][0]),
+                    'Team': tm_n,
+                    'Streak': len(seq),
+                    'Weeks': f"W{seq[0][0]} - W{seq[-1][0]}",
+                    'Weekly Ranks': ", ".join(f"#{x[1]}" for x in seq),
+                    'Weekly Scores': ", ".join(f"{x[2]:.1f}" for x in seq)
+                })
+            if tb_rows:
+                tb_df = pd.DataFrame(tb_rows).sort_values(['Streak', 'Season_Sort', 'Start_Wk'], ascending=[False, False, True]).reset_index(drop=True)
+                tb_df = slice_top_n_with_ties(tb_df, 'Streak', 15, round_digits=0)
+                tb_df = apply_competition_rank(tb_df, 'Streak', round_digits=0)
+                render_html_table(
+                    tb_df[['Rank', 'Season', 'Team', 'Streak', 'Weeks', 'Weekly Ranks', 'Weekly Scores']],
+                    highlight_fn=lambda r: ['font-style: italic; color: #1e3a8a;' if '*' in str(r.get('Season', '')) else '' for _ in r.index]
+                )
+            else:
+                st.info(f"No 2+ week {tb_dir.replace('N', str(tb_n))} streaks found.")
+        else:
+            st.info("No regular season games available.")
 
     elif rec_type == "Playoff Odds Comebacks & Collapses":
         st.write("### Playoff Odds Comebacks & Collapses (2017-2025)")
@@ -4878,7 +5139,8 @@ elif active_tab == "Records":
                 df_a = age_p_df.sort_values(['Age_Days', 'Season_Num', 'Week_Num'], ascending=[not is_old, False, False]).copy()
                 if age_dedup == "Unique Players":
                     df_a = df_a.drop_duplicates(subset=['Player'], keep='first')
-                df_a = df_a.head(25).reset_index(drop=True)
+                df_a = df_a.reset_index(drop=True)
+                df_a = slice_top_n_with_ties(df_a, 'Age_Days', 25, round_digits=0)
                 df_a = apply_competition_rank(df_a, 'Age_Days', round_digits=0)
                 df_a['Age'] = df_a.apply(lambda r: f"{r['Age_Yrs']:.2f} ({r['Age_Display']})", axis=1)
                 df_a['Pts'] = df_a.apply(lambda r: make_box_link(f"{float(r['Pts_Num']):.1f}", r['Season_Str'], r['Week_Num'], r['Team']), axis=1)
@@ -4891,7 +5153,8 @@ elif active_tab == "Records":
                 st.info("No lineup age records available.")
             else:
                 is_old = age_sub.startswith("Oldest")
-                df_l = age_l_df.sort_values(['Avg_Age_Yrs', 'Season_Num', 'Week_Num'], ascending=[not is_old, False, False]).head(25).reset_index(drop=True)
+                df_l = age_l_df.sort_values(['Avg_Age_Yrs', 'Season_Num', 'Week_Num'], ascending=[not is_old, False, False]).reset_index(drop=True)
+                df_l = slice_top_n_with_ties(df_l, 'Avg_Age_Yrs', 25, round_digits=2)
                 df_l = apply_competition_rank(df_l, 'Avg_Age_Yrs', round_digits=2)
                 df_l['Avg Age'] = df_l['Avg_Age_Yrs'].apply(lambda x: f"{x:.2f} yrs")
                 df_l['Score'] = df_l.apply(lambda r: make_box_link(f"{float(r['Team_Pts']):.1f}", r['Season_Str'], r['Week_Num'], r['Team']), axis=1)
@@ -4919,10 +5182,12 @@ elif active_tab == "Records":
         if not df_reg.empty:
             reg_sort = st.radio("Sort By:", ["Smallest Loss Margin (Closest Heartbreaks)", "Most Points Left on Bench (Biggest Swap Swing)"], horizontal=True, key="regret_sort_mode")
             if reg_sort.startswith("Most"):
-                df_reg = df_reg.sort_values(['Gain_Num', 'Margin_Num'], ascending=[False, True]).head(30).reset_index(drop=True)
+                df_reg = df_reg.sort_values(['Gain_Num', 'Margin_Num'], ascending=[False, True]).reset_index(drop=True)
+                df_reg = slice_top_n_with_ties(df_reg, 'Gain_Num', 30, round_digits=1)
                 df_reg = apply_competition_rank(df_reg, 'Gain_Num', round_digits=1)
             else:
-                df_reg = df_reg.sort_values(['Margin_Num', 'Gain_Num'], ascending=[True, False]).head(30).reset_index(drop=True)
+                df_reg = df_reg.sort_values(['Margin_Num', 'Gain_Num'], ascending=[True, False]).reset_index(drop=True)
+                df_reg = slice_top_n_with_ties(df_reg, 'Margin_Num', 30, round_digits=1)
                 df_reg = apply_competition_rank(df_reg, 'Margin_Num', round_digits=1)
             df_reg['Actual Score'] = df_reg.apply(lambda r: make_box_link(r['Actual Score'], r['Season'], r['Week'], r['Loser']), axis=1)
             cols = ['Rank', 'Season', 'Week', 'Loser', 'Winner', 'Actual Score', 'Loss Margin', 'Started', 'On Bench', 'Points Left on Bench', 'Hypothetical Score']
@@ -4949,9 +5214,11 @@ elif active_tab == "Records":
             with st.expander("View Net Kicker Margin Standings by Manager", expanded=False):
                 render_html_table(k_sum_df[['Team', 'Won Because of Kicker', 'Lost Because of Kicker', 'Net Kicker Wins']])
 
-            df_kfl = apply_competition_rank(df_kfl, 'K_Diff_Num', round_digits=1)
+            df_kfl['_szn_sort'] = pd.to_numeric(df_kfl['Season'], errors='coerce').fillna(0)
+            df_kfl['_wk_sort'] = pd.to_numeric(df_kfl['Week'], errors='coerce').fillna(0)
+            df_kfl = df_kfl.sort_values(['_szn_sort', '_wk_sort'], ascending=[False, False]).reset_index(drop=True)
             df_kfl['Actual Score'] = df_kfl.apply(lambda r: make_box_link(r['Actual Score'], r['Season'], r['Week'], r['Actual Winner']), axis=1)
-            cols = ['Rank', 'Season', 'Week', 'Actual Winner', 'Actual Loser', 'Actual Score', 'Actual Margin', 'Winner Kicker', 'Loser Kicker', 'Kicker Diff', 'No-Kicker Score']
+            cols = ['Season', 'Week', 'Actual Winner', 'Actual Loser', 'Actual Score', 'Actual Margin', 'Winner Kicker', 'Loser Kicker', 'Kicker Diff', 'No-Kicker Score']
             render_html_table(df_kfl[cols])
         else:
             st.info("No kicker margin games found.")
@@ -4970,7 +5237,8 @@ elif active_tab == "Records":
                 sub_one = df_one[df_one['Pos'] == 'K'].copy()
             else:
                 sub_one = df_one.copy()
-            sub_one = sub_one.sort_values(['Diff_Num', 'Season', 'Week'], ascending=[False, False, False]).head(25).reset_index(drop=True)
+            sub_one = sub_one.sort_values(['Diff_Num', 'Season', 'Week'], ascending=[False, False, False]).reset_index(drop=True)
+            sub_one = slice_top_n_with_ties(sub_one, 'Diff_Num', 25, round_digits=1)
             sub_one = apply_competition_rank(sub_one, 'Diff_Num', round_digits=1)
             sub_one['Positional Margin'] = sub_one.apply(lambda r: make_box_link(r['Positional Margin'], r['Season'], r['Week'], r['Advantage Team']), axis=1)
             cols = ['Rank', 'Pos', 'Positional Margin', 'Season', 'Week', 'Advantage Team', 'Advantage Player', 'Disadvantage Team', 'Disadvantage Player', 'Matchup Outcome']
@@ -5025,23 +5293,28 @@ elif active_tab == "Records":
             wk_df = pd.DataFrame(wk_rows)
             if lw_mode.startswith("Highest Scoring"):
                 # Filter to 12-team era (2018+) for fair total comparison, or sort by Tot_Num
-                sub = wk_df[wk_df['Teams'] == 12].sort_values(['Tot_Num', 'Season_Int'], ascending=[False, False]).head(20).reset_index(drop=True)
+                sub = wk_df[wk_df['Teams'] == 12].sort_values(['Tot_Num', 'Season_Int'], ascending=[False, False]).reset_index(drop=True)
+                sub = slice_top_n_with_ties(sub, 'Tot_Num', 20, round_digits=1)
                 sub = apply_competition_rank(sub, 'Tot_Num', round_digits=1)
                 render_html_table(sub[['Rank', 'Season', 'Week', 'Combined League Pts', 'League Avg', '#1 Scorer (Bag)', 'Last Place Scorer', '1-to-12 Spread']])
             elif lw_mode.startswith("Lowest Scoring"):
-                sub = wk_df[wk_df['Teams'] == 12].sort_values(['Tot_Num', 'Season_Int'], ascending=[True, False]).head(20).reset_index(drop=True)
+                sub = wk_df[wk_df['Teams'] == 12].sort_values(['Tot_Num', 'Season_Int'], ascending=[True, False]).reset_index(drop=True)
+                sub = slice_top_n_with_ties(sub, 'Tot_Num', 20, round_digits=1)
                 sub = apply_competition_rank(sub, 'Tot_Num', round_digits=1)
                 render_html_table(sub[['Rank', 'Season', 'Week', 'Combined League Pts', 'League Avg', '#1 Scorer (Bag)', 'Last Place Scorer', '1-to-12 Spread']])
             elif lw_mode.startswith("Tightest Bag"):
-                sub = wk_df[wk_df['Season_Int'] >= 2019].sort_values(['Bag_Margin_Num', 'Tot_Num'], ascending=[True, False]).head(20).reset_index(drop=True)
+                sub = wk_df[wk_df['Season_Int'] >= 2019].sort_values(['Bag_Margin_Num', 'Tot_Num'], ascending=[True, False]).reset_index(drop=True)
+                sub = slice_top_n_with_ties(sub, 'Bag_Margin_Num', 20, round_digits=2)
                 sub = apply_competition_rank(sub, 'Bag_Margin_Num', round_digits=2)
                 render_html_table(sub[['Rank', 'Season', 'Week', '#1 Scorer (Bag)', '#2 Scorer', 'Bag Margin (#1 vs #2)', 'League Avg']])
             elif lw_mode.startswith("Largest 1-to-12"):
-                sub = wk_df[wk_df['Teams'] == 12].sort_values(['Spread_Num', 'Season_Int'], ascending=[False, False]).head(20).reset_index(drop=True)
+                sub = wk_df[wk_df['Teams'] == 12].sort_values(['Spread_Num', 'Season_Int'], ascending=[False, False]).reset_index(drop=True)
+                sub = slice_top_n_with_ties(sub, 'Spread_Num', 20, round_digits=1)
                 sub = apply_competition_rank(sub, 'Spread_Num', round_digits=1)
                 render_html_table(sub[['Rank', 'Season', 'Week', '#1 Scorer (Bag)', 'Last Place Scorer', '1-to-12 Spread', 'League Avg']])
             else:
-                sub = wk_df[wk_df['Teams'] == 12].sort_values(['Spread_Num', 'Season_Int'], ascending=[True, False]).head(20).reset_index(drop=True)
+                sub = wk_df[wk_df['Teams'] == 12].sort_values(['Spread_Num', 'Season_Int'], ascending=[True, False]).reset_index(drop=True)
+                sub = slice_top_n_with_ties(sub, 'Spread_Num', 20, round_digits=1)
                 sub = apply_competition_rank(sub, 'Spread_Num', round_digits=1)
                 render_html_table(sub[['Rank', 'Season', 'Week', '#1 Scorer (Bag)', 'Last Place Scorer', '1-to-12 Spread', 'League Avg']])
 
