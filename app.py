@@ -4295,7 +4295,7 @@ elif active_tab == "Records":
             top = s_agg.sort_values(['PPG_Num', 'Season'], ascending=[False, False]).reset_index(drop=True)
             top = slice_top_n_with_ties(top, 'PPG_Num', 15, round_digits=1)
             top = apply_competition_rank(top, 'PPG_Num', round_digits=1)
-            top['Season_Display'] = top['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
+            top['Season_Display'] = top['Season'].apply(lambda s: str(s))
             render_html_table(
                 top[['Rank', 'Season_Display', 'Team', 'Record', 'PF/G', 'PF_Formatted', 'Regular Season Finish', 'Playoff Outcome']].rename(columns={'Season_Display': 'Season', 'PF_Formatted': 'PF'}),
                 highlight_fn=lambda r: ['font-style: italic; color: #1e3a8a;' if '*' in str(r.get('Season','')) else '' for _ in r.index]
@@ -4308,7 +4308,7 @@ elif active_tab == "Records":
             low = s_agg[s_agg['Season'] != '2017'].sort_values(['PPG_Num', 'Season'], ascending=[True, False]).reset_index(drop=True)
             low = slice_top_n_with_ties(low, 'PPG_Num', 20, round_digits=1)
             low = apply_competition_rank(low, 'PPG_Num', round_digits=1)
-            low['Season_Display'] = low['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
+            low['Season_Display'] = low['Season'].apply(lambda s: str(s))
             render_html_table(
                 low[['Rank', 'Season_Display', 'Team', 'Record', 'PF/G', 'PF_Formatted', 'Regular Season Finish', 'Playoff Outcome']].rename(columns={'Season_Display': 'Season', 'PF_Formatted': 'PF'}),
                 highlight_fn=lambda r: ['font-style: italic; color: #1e3a8a;' if '*' in str(r.get('Season','')) else '' for _ in r.index]
@@ -4385,7 +4385,7 @@ elif active_tab == "Records":
             ranked_pp = res_pp.sort_values([sort_col_pp, 'Season_Str'], ascending=[asc_pp, False]).reset_index(drop=True)
             ranked_pp = slice_top_n_with_ties(ranked_pp, sort_col_pp, lim_pp, round_digits=1)
             ranked_pp = apply_competition_rank(ranked_pp, sort_col_pp, round_digits=1)
-            ranked_pp['Season_Display'] = ranked_pp['Season_Str'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
+            ranked_pp['Season_Display'] = ranked_pp['Season_Str'].apply(lambda s: str(s))
             ranked_pp[f'{pos_rec_sel} PPG'] = ranked_pp['PPG_Num'].apply(lambda x: f"{float(x):.1f}")
             ranked_pp[f'{pos_rec_sel} Pts/Start'] = ranked_pp['PPS_Num'].apply(lambda x: f"{float(x):.1f}")
             ranked_pp[f'{pos_rec_sel} Total Pts'] = ranked_pp['Total_Pts'].apply(lambda x: f"{float(x):.1f}")
@@ -4434,10 +4434,8 @@ elif active_tab == "Records":
             if not df.empty:
                 df = apply_competition_rank(df, 'Luck_Num', round_digits=1)
                 has_26 = any(df['Season'].astype(str) == '2026')
-                df['Season'] = df['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
+                df['Season'] = df['Season'].apply(lambda s: str(s))
                 render_html_table(df[['Rank', 'Season', 'Team', 'Record', 'Expected Wins', 'Luck Factor', 'Regular Season Finish', 'Playoff Outcome']])
-                if has_26:
-                    st.caption("*2026 season currently in progress.")
             else:
                 st.info("No seasons with a Luck Factor of +2.0 or higher.")
 
@@ -4447,16 +4445,14 @@ elif active_tab == "Records":
             if not df.empty:
                 df = apply_competition_rank(df, 'Luck_Num', round_digits=1)
                 has_26 = any(df['Season'].astype(str) == '2026')
-                df['Season'] = df['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
+                df['Season'] = df['Season'].apply(lambda s: str(s))
                 render_html_table(df[['Rank', 'Season', 'Team', 'Record', 'Expected Wins', 'Luck Factor', 'Regular Season Finish', 'Playoff Outcome']])
-                if has_26:
-                    st.caption("*2026 season currently in progress.")
             else:
                 st.info("No seasons with a Luck Factor of -2.0 or lower.")
 
     elif rec_type == "Best & Worst Season Winning Percentage":
         st.write("### Best & Worst Single-Season Winning Percentages")
-        st.caption("Regular-season winning percentage (`(W + 0.5*T) / GP`), normalizing 13-game and 14-game eras (including 2026 in progress). Filtered to seasons with **10+ wins** (Best) or **10+ losses** (Worst).")
+        st.caption("Regular-season winning percentage (`(W + 0.5*T) / GP`), normalizing 13-game and 14-game eras. Filtered to seasons with **10+ wins** (Best) or **10+ losses** (Worst).")
         if not s_agg.empty:
             wp_dir = st.radio("Ranking:", ["Best Winning %", "Worst Winning %"], horizontal=True, key="rec_wp_dir")
             wp_df = s_agg.copy()
@@ -4468,10 +4464,8 @@ elif active_tab == "Records":
                 wp_df = wp_df.sort_values(['Win_Pct_Num', 'PPG_Num', 'Season'], ascending=[asc_wp, asc_wp, False]).reset_index(drop=True)
                 wp_df = apply_competition_rank(wp_df, 'Win_Pct_Num', round_digits=4)
                 has_26 = any(wp_df['Season'].astype(str) == '2026')
-                wp_df['Season'] = wp_df['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
+                wp_df['Season'] = wp_df['Season'].apply(lambda s: str(s))
                 render_html_table(wp_df[['Rank', 'Season', 'Team', 'Record', 'Win %', 'PF/G', 'Regular Season Finish', 'Playoff Outcome']])
-                if has_26:
-                    st.caption("*2026 season currently in progress.")
             else:
                 st.info("No seasons meet the 10-win / 10-loss threshold.")
         else:
@@ -4510,7 +4504,7 @@ elif active_tab == "Records":
                 wks_str = f"W{seq[0][0]} - W{seq[-1][0]}"
                 scores_str = ", ".join(f"{p:.1f}" for _, p in seq)
                 rows.append({
-                    'Season': f"{szn_s}*" if szn_s == '2026' else szn_s,
+                    'Season': szn_s,
                     'Season_Sort': int(szn_s) if str(szn_s).isdigit() else 0,
                     'Start_Wk': int(seq[0][0]),
                     'Team': tm_n,
@@ -4574,10 +4568,8 @@ elif active_tab == "Records":
             rk_df = slice_top_n_with_ties(rk_df, sort_col, 15, round_digits=2)
             rk_df = apply_competition_rank(rk_df, sort_col, round_digits=2)
             has_26 = any(rk_df['Season'].astype(str) == '2026')
-            rk_df['Season'] = rk_df['Season'].apply(lambda s: f"{s}*" if str(s) == '2026' else str(s))
+            rk_df['Season'] = rk_df['Season'].apply(lambda s: str(s))
             render_html_table(rk_df[['Rank', 'Season', 'Team', 'Record', disp_col, pts_col, 'Regular Season Finish', 'Playoff Outcome']])
-            if has_26:
-                st.caption("*2026 season currently in progress.")
         else:
             st.info("No season records available.")
 
@@ -4689,7 +4681,7 @@ elif active_tab == "Records":
             tb_rows = []
             for szn_s, tm_n, seq in tb_out:
                 tb_rows.append({
-                    'Season': f"{szn_s}*" if szn_s == '2026' else szn_s,
+                    'Season': szn_s,
                     'Season_Sort': int(szn_s) if str(szn_s).isdigit() else 0,
                     'Start_Wk': int(seq[0][0]),
                     'Team': tm_n,
