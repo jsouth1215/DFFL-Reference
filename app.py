@@ -2628,9 +2628,38 @@ if active_tab == "Home":
                                 ("Last Place Game", 10, 11),
                             ]
                             po_rows = []
+                            def _fmt_h2h_po(a, b):
+                                sub = games[
+                                    (games['Team_Name'] == a) &
+                                    (games['Opponent_Team_Name'] == b) &
+                                    (games['Game_Type'].isin([1, 2]))
+                                ].sort_values(['Season_Num', 'Week_Num'])
+                                if sub.empty:
+                                    return "First Meeting"
+                                wa, la, ta = int(sub['W'].sum()), int(sub['L'].sum()), int(sub['T'].sum())
+                                t_suf = f"-{ta}" if ta > 0 else ""
+                                if wa > la:
+                                    rec = f"{a} {wa}-{la}{t_suf}"
+                                elif la > wa:
+                                    rec = f"{b} {la}-{wa}{t_suf}"
+                                else:
+                                    rec = f"Tied {wa}-{la}{t_suf}"
+                                st_tm, st_cnt = None, 0
+                                for _, r in sub.iloc[::-1].iterrows():
+                                    cur = a if r['W'] == 1 else (b if r['L'] == 1 else None)
+                                    if not cur:
+                                        break
+                                    if st_tm is None:
+                                        st_tm, st_cnt = cur, 1
+                                    elif cur == st_tm:
+                                        st_cnt += 1
+                                    else:
+                                        break
+                                return f"{rec} ({st_tm} W{st_cnt})" if (st_tm and st_cnt >= 2) else rec
+
                             for lbl, i1, i2 in po_pairs:
                                 t1, t2 = str(st_26.iloc[i1]['Team_Name']), str(st_26.iloc[i2]['Team_Name'])
-                                h2h_txt = _fmt_h2h_and_streak(t1, t2)
+                                h2h_txt = _fmt_h2h_po(t1, t2)
                                 h2h_cell = make_matchup_link(h2h_txt, t1, t2) if h2h_txt != "First Meeting" else h2h_txt
                                 m_html = f"<b>#{i1+1} {t1}</b> ({_s_rec(i1)}) vs. <b>#{i2+1} {t2}</b> ({_s_rec(i2)})"
                                 po_rows.append({'Round': lbl, 'Matchup': m_html, 'All-Time H2H': h2h_cell})
