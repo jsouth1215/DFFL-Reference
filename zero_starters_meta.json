@@ -1864,6 +1864,31 @@
     "detail": "Out - Calf",
     "snaps": 0
   },
+  "2026|14|Austin|DeVonta Smith": {
+    "cat": "Played (0.0)",
+    "detail": "Played \u2014 35 snaps",
+    "snaps": 35
+  },
+  "2026|14|Eli|Keaton Mitchell": {
+    "cat": "Played (0.0)",
+    "detail": "Played \u2014 8 snaps (early exit?)",
+    "snaps": 8
+  },
+  "2026|14|Jack|Rams D/ST": {
+    "cat": "Played (D/ST)",
+    "detail": "Played vs. SF",
+    "snaps": 0
+  },
+  "2026|14|Keith|Brandon Aubrey": {
+    "cat": "Bye / No Game",
+    "detail": "Bye Week (DAL)",
+    "snaps": 0
+  },
+  "2026|14|Sean|Malachi Fields": {
+    "cat": "Played (0.0)",
+    "detail": "Played \u2014 54 snaps",
+    "snaps": 54
+  },
   "2026|1|Matt|Chargers D/ST": {
     "cat": "Played (D/ST)",
     "detail": "Played vs. ARI",
