@@ -457,10 +457,64 @@ def render_playoff_machine(games):
         return
 
     if not base_payload["games"]:
+        szn_s = str(base_payload["season"])
+        st.markdown(f"### {szn_s} DFFL Regular Season Finalized")
         st.info(
-            f"The {base_payload['season']} regular season is complete (through Week {base_payload['through_wk']}). "
-            "Switch to **Playoff Brackets** to view the finalized postseason."
+            f"The {szn_s} regular season is complete (through Week {base_payload['through_wk']}). "
+            "The Playoff Machine is frozen for the postseason — switch to **Playoff Brackets** above to follow the live bracket."
         )
+        reg_f = games[
+            (games["Season"].astype(str).str.replace(r"\.0$", "", regex=True).str.strip() == szn_s)
+            & (games["Game_Type"] == 1)
+        ].copy()
+        if not reg_f.empty:
+            st_f = reg_f.groupby("Team_Name").agg(
+                W=("W", "sum"), L=("L", "sum"), T=("T", "sum"), PF=("Actual_Points", "sum")
+            ).reset_index()
+            st_f["GP"] = st_f["W"] + st_f["L"] + st_f["T"]
+            st_f["WP"] = (st_f["W"] + 0.5 * st_f["T"]) / st_f["GP"].replace(0, 1)
+            st_f = st_f.sort_values(["WP", "PF"], ascending=[False, False]).reset_index(drop=True)
+
+            def _fmt_tm(idx):
+                if idx >= len(st_f):
+                    return "TBD"
+                r = st_f.iloc[idx]
+                rec = f"{int(r['W'])}-{int(r['L'])}" + (f"-{int(r['T'])}" if int(r['T']) > 0 else "")
+                return f"<b>#{idx+1} {r['Team_Name']}</b> <span style='color:#64748b;font-weight:500;'>({rec}, {float(r['PF']):.1f} PF)</span>"
+
+            cards_html = f"""
+            <style>
+              .pm-final-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:10px; margin:10px 0 6px 0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }}
+              .pm-final-card {{ background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; font-size:13px; line-height:1.55; color:#0f172a; }}
+              .pm-final-card.bye {{ border-left:4px solid #16a34a; }}
+              .pm-final-card.qf  {{ border-left:4px solid #2563eb; }}
+              .pm-final-card.lpg {{ border-left:4px solid #dc2626; }}
+              .pm-final-ttl {{ font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:#475569; margin-bottom:5px; }}
+            </style>
+            <div class="pm-final-grid">
+              <div class="pm-final-card bye">
+                <div class="pm-final-ttl">Week 15 First-Round Byes</div>
+                <div>{_fmt_tm(0)}</div>
+                <div>{_fmt_tm(1)}</div>
+              </div>
+              <div class="pm-final-card qf">
+                <div class="pm-final-ttl">Quarterfinal 1 (#3 vs #6)</div>
+                <div>{_fmt_tm(2)}</div>
+                <div>{_fmt_tm(5)}</div>
+              </div>
+              <div class="pm-final-card qf">
+                <div class="pm-final-ttl">Quarterfinal 2 (#4 vs #5)</div>
+                <div>{_fmt_tm(3)}</div>
+                <div>{_fmt_tm(4)}</div>
+              </div>
+              <div class="pm-final-card lpg">
+                <div class="pm-final-ttl">Last Place Game (#11 vs #12)</div>
+                <div>{_fmt_tm(len(st_f)-2)}</div>
+                <div>{_fmt_tm(len(st_f)-1)}</div>
+              </div>
+            </div>
+            """
+            st.markdown(cards_html, unsafe_allow_html=True)
         return
 
     rem_wks = sorted({g["wk"] for g in base_payload["games"]})

@@ -2606,8 +2606,40 @@ if active_tab == "Home":
                 render_html_table(nw_df, left_align_cols=['Matchup'])
                 st.caption("Shows each team's highest-impact win/loss swing across Playoffs, First-Round Bye, or Last Place Game odds.")
             else:
-                st.markdown("### Upcoming Matchups")
-                st.info("Regular season schedule complete.")
+                po_26 = games[(games['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() == '2026') & (games['Game_Type'] == 2)]
+                max_po_26 = int(po_26['Week_Num'].max()) if not po_26.empty else 0
+                if max_po_26 == 0:
+                    st.markdown("### Week 15 Postseason Matchups")
+                    reg_26 = games[(games['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() == '2026') & (games['Game_Type'] == 1)].copy()
+                    if not reg_26.empty:
+                        st_26 = reg_26.groupby('Team_Name').agg(
+                            W=('W', 'sum'), L=('L', 'sum'), T=('T', 'sum'), PF=('Actual_Points', 'sum')
+                        ).reset_index()
+                        st_26['GP'] = st_26['W'] + st_26['L'] + st_26['T']
+                        st_26['WP'] = (st_26['W'] + 0.5 * st_26['T']) / st_26['GP'].replace(0, 1)
+                        st_26 = st_26.sort_values(['WP', 'PF'], ascending=[False, False]).reset_index(drop=True)
+                        if len(st_26) >= 12:
+                            def _s_rec(i):
+                                r = st_26.iloc[i]
+                                return f"{int(r['W'])}-{int(r['L'])}" + (f"-{int(r['T'])}" if int(r['T']) > 0 else "")
+                            po_pairs = [
+                                ("Quarterfinal 1", 2, 5),
+                                ("Quarterfinal 2", 3, 4),
+                                ("Last Place Game", 10, 11),
+                            ]
+                            po_rows = []
+                            for lbl, i1, i2 in po_pairs:
+                                t1, t2 = str(st_26.iloc[i1]['Team_Name']), str(st_26.iloc[i2]['Team_Name'])
+                                h2h_txt = _fmt_h2h_and_streak(t1, t2)
+                                h2h_cell = make_matchup_link(h2h_txt, t1, t2) if h2h_txt != "First Meeting" else h2h_txt
+                                m_html = f"<b>#{i1+1} {t1}</b> ({_s_rec(i1)}) vs. <b>#{i2+1} {t2}</b> ({_s_rec(i2)})"
+                                po_rows.append({'Round': lbl, 'Matchup': m_html, 'All-Time H2H': h2h_cell})
+                            render_html_table(pd.DataFrame(po_rows), left_align_cols=['Matchup'])
+                            b1, b2 = str(st_26.iloc[0]['Team_Name']), str(st_26.iloc[1]['Team_Name'])
+                            st.caption(f"**First-Round Byes:** #1 {b1} ({_s_rec(0)}) & #2 {b2} ({_s_rec(1)}). Visit the **Playoffs** tab for the full bracket.")
+                else:
+                    st.markdown("### 2026 Postseason")
+                    st.info(f"2026 Playoffs in progress (through Week {max_po_26}). Visit the **Playoffs** tab to view the bracket and results.")
 
 elif active_tab == "Franchise":
     c_f1, c_f2 = st.columns([1.5, 3.5])
