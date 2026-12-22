@@ -237,7 +237,7 @@ def _file_mtime(path):
 
 # ================= DATA LOADERS =================
 @st.cache_data(show_spinner=False)
-def load_box_scores(_mtime_main=0.0):
+def load_box_scores(_mtime_main=0.0, _mtime_pkl=0.0):
     if os.environ.get("DFFL_REBUILD_CACHE") != "1" and os.path.exists("cloud_cache_Box_Scores.pkl"):
         try:
             return pd.read_pickle("cloud_cache_Box_Scores.pkl")
@@ -482,7 +482,7 @@ def load_rs_rankings(file_path, teams_list, _games=None):
     return pd.DataFrame(columns=['Team_Name', 'Season', 'RS_Rank'])
 
 @st.cache_data(show_spinner=False)
-def load_data(_mtime_xlsb=0.0, _mtime_lo=0.0):
+def load_data(_mtime_xlsb=0.0, _mtime_lo=0.0, _mtime_box=0.0):
     file_path = "FantasyOddsModel2026-v1_2.xlsb"
     df = pd.read_excel(file_path, sheet_name="MatchupHistory", engine="pyxlsb")
     df.columns = df.columns.astype(str).str.strip()
@@ -587,7 +587,15 @@ def load_data(_mtime_xlsb=0.0, _mtime_lo=0.0):
                         _gt_map = {1: "Regular Season", 2: "Playoffs", 3: "Consolation", 4: "Playoff Bye", 5: "Last Place Game"}
                         _pr_map = {1: "None", 2: "Playoffs", 3: "Consolation", 4: "Bye", 5: "Last Place Game"}
                         gt_str = _gt_map.get(gt_code, "Consolation")
-                        pr_str = _pr_map.get(gt_code, "Consolation")
+                        if gt_code == 2:
+                            _s_i = int(s_c) if str(s_c).isdigit() else 2026
+                            _w_i = int(w_c)
+                            if _s_i >= 2021:
+                                pr_str = {15: "Quarterfinals", 16: "Semifinals", 17: "Finals"}.get(_w_i, "Playoffs")
+                            else:
+                                pr_str = {14: "Quarterfinals", 15: "Semifinals", 16: "Finals"}.get(_w_i, "Playoffs")
+                        else:
+                            pr_str = _pr_map.get(gt_code, "Consolation")
                         row_dict = {
                             "Season": s_c,
                             "Week": int(w_c),
@@ -817,8 +825,10 @@ def display_box_score(b_season, b_week, b_team, box_df, games):
             <div style="font-size: 34px; font-weight: 800;">{team_pts:.1f}</div>
         </div>''', unsafe_allow_html=True)
 
-    team_roster = box_df[(box_df['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() == b_szn_str) & (box_df['Week'] == b_wk_int) & (box_df['Team_Name'] == b_team)].copy()
-    opp_roster = box_df[(box_df['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() == b_szn_str) & (box_df['Week'] == b_wk_int) & (box_df['Team_Name'] == opp_name)].copy()
+    _db_szn = box_df['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+    _db_wk = pd.to_numeric(box_df['Week'], errors='coerce')
+    team_roster = box_df[(_db_szn == b_szn_str) & (_db_wk == b_wk_int) & (box_df['Team_Name'] == b_team)].copy()
+    opp_roster = box_df[(_db_szn == b_szn_str) & (_db_wk == b_wk_int) & (box_df['Team_Name'] == opp_name)].copy()
 
     if team_roster.empty and opp_roster.empty:
         st.info("No player box score details available.")
@@ -2252,8 +2262,8 @@ def render_player_records_section(box_df_in=None, preselected_rec=None):
 # ================= GLOBAL DATA INITIALIZATION =================
 st.title("DFFL Reference")
 
-games = load_data(_file_mtime("FantasyOddsModel2026-v1_2.xlsb"), _file_mtime("live_override.csv"))
-box_df = load_box_scores(_file_mtime("espn_fantasy_complete_stats_2017_2026.xlsx"))
+games = load_data(_file_mtime("FantasyOddsModel2026-v1_2.xlsb"), _file_mtime("live_override.csv"), _file_mtime("espn_fantasy_complete_stats_2017_2026.xlsx"))
+box_df = load_box_scores(_file_mtime("espn_fantasy_complete_stats_2017_2026.xlsx"), _file_mtime("cloud_cache_Box_Scores.pkl"))
 game_top_map = get_game_top_scorers(box_df, len(box_df))
 
 teams = sorted(games['Team_Name'].dropna().unique().tolist())
@@ -3557,12 +3567,15 @@ elif active_tab == "Box Scores":
     else:
         c1, c2, c3 = st.columns(3)
         b_season = c1.selectbox("Season", seasons_list, key="b_szn")
-        weeks = sorted(box_df[box_df['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() == str(b_season)]['Week'].dropna().unique().tolist())
+        _b_szn_c = str(b_season).replace('.0', '').strip()
+        _box_szn = box_df['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+        _box_wk = pd.to_numeric(box_df['Week'], errors='coerce')
+        weeks = sorted(_box_wk[_box_szn == _b_szn_c].dropna().astype(int).unique().tolist())
         if "b_wk" in st.session_state and st.session_state["b_wk"] not in weeks and weeks:
             st.session_state["b_wk"] = weeks[-1]
         default_wk_idx = (weeks.index(st.session_state["b_wk"]) if ("b_wk" in st.session_state and st.session_state["b_wk"] in weeks) else (len(weeks) - 1 if weeks else 0))
         b_week = c2.selectbox("Week", weeks, index=default_wk_idx, key="b_wk")
-        avail_teams = sorted(box_df[(box_df['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip() == str(b_season)) & (box_df['Week'] == b_week)]['Team_Name'].dropna().unique().tolist())
+        avail_teams = sorted(box_df[(_box_szn == _b_szn_c) & (_box_wk == int(b_week))]['Team_Name'].dropna().unique().tolist())
 
         if "b_tm" in st.session_state and st.session_state["b_tm"] not in avail_teams and avail_teams:
             st.session_state["b_tm"] = avail_teams[0]
@@ -6134,6 +6147,19 @@ elif active_tab == "Playoffs":
                 if _sf_bag_c:
                     sf_cards.append(_sf_bag_c)
                 cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Semifinals</div>{"".join(sf_cards)}</div>')
+            elif qf_list and len(bye_teams) >= 2:
+                _sf_wk_p = int(qf_list[0]['wk']) + 1
+                _w45 = next((q['win'] for q in qf_list if {q['s1'], q['s2']} == {4, 5}), '')
+                _w36 = next((q['win'] for q in qf_list if {q['s1'], q['s2']} == {3, 6}), '')
+                def _tbd_row(tm_nm, placeholder):
+                    if tm_nm:
+                        sd = seed_map.get(tm_nm, 99)
+                        sb = f'<span class="dffl-seed-badge">#{sd}</span>' if sd < 99 else ''
+                        return f'<div class="dffl-team-row"><span>{sb}<b>{tm_nm}</b> ({rec_map.get(tm_nm, "")})</span><span style="color:#64748b;">TBD</span></div>'
+                    return f'<div class="dffl-team-row" style="color:#64748b; font-style:italic;"><span>{placeholder}</span><span>TBD</span></div>'
+                _sf1_h = f'<div class="dffl-match-card"><div class="dffl-match-sub">Semifinal 1 &bull; Week {_sf_wk_p}</div>{_tbd_row(bye_teams[0], "#1 Seed")}{_tbd_row(_w45, "Winner of #4 vs #5")}</div>'
+                _sf2_h = f'<div class="dffl-match-card"><div class="dffl-match-sub">Semifinal 2 &bull; Week {_sf_wk_p}</div>{_tbd_row(bye_teams[1], "#2 Seed")}{_tbd_row(_w36, "Winner of #3 vs #6")}</div>'
+                cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Semifinals</div>{_sf1_h}{_sf2_h}</div>')
 
             # Column 3: Finals + Champion Banner
             if fn_list:
@@ -6158,6 +6184,14 @@ elif active_tab == "Playoffs":
                 if _fn_bag_c:
                     fn_cards.append(_fn_bag_c)
                 cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Championship Finals</div>{"".join(fn_cards)}</div>')
+            elif qf_list:
+                _fn_wk_p = (int(sf_list[0]['wk']) + 1) if sf_list else (int(qf_list[0]['wk']) + 2)
+                _fn_p = (
+                    f'<div class="dffl-match-card"><div class="dffl-match-sub">League Championship &bull; Week {_fn_wk_p}</div>'
+                    f'<div class="dffl-team-row" style="color:#64748b; font-style:italic;"><span>Semifinal 1 Winner</span><span>TBD</span></div>'
+                    f'<div class="dffl-team-row" style="color:#64748b; font-style:italic;"><span>Semifinal 2 Winner</span><span>TBD</span></div></div>'
+                )
+                cols_html.append(f'<div class="dffl-brk-col"><div class="dffl-brk-hdr">Championship Finals</div>{_fn_p}</div>')
 
             st.markdown(f'<div class="dffl-brk-grid">{"".join(cols_html)}</div>', unsafe_allow_html=True)
 
