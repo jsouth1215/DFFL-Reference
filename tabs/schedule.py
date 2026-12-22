@@ -8,7 +8,7 @@ def render(games, box_df, game_top_map, teams, seasons_list):
     s_team = c2.selectbox("Manager", teams, key='sched_team')
     sched = games[(games['Season'] == str(s_szn)) & (games['Team_Name'] == s_team)].sort_values(['Game_Type', 'Week_Num']).copy()
     if not sched.empty:
-        sched['Type'] = sched['Game_Type'].map({1: 'Regular Season', 2: 'Playoffs', 3: 'Consolation', 4: 'Playoff Bye'})
+        sched['Type'] = sched['Game_Type'].map({1: 'Regular Season', 2: 'Playoffs', 3: 'Consolation', 4: 'Playoff Bye', 5: 'Last Place Game'})
         sched['Result'] = sched.apply(lambda x: 'BYE' if x['Game_Type'] == 4 else ('W' if x['W'] else ('L' if x['L'] else 'T')), axis=1)
         t_col, o_col = f'{s_team} Score', 'Opponent Score'
         sched[t_col] = sched['Actual_Points'].apply(lambda x: f"{float(x):.1f}")

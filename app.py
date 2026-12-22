@@ -581,8 +581,13 @@ def load_data(_mtime_xlsb=0.0, _mtime_lo=0.0):
                         if pts_self == 0.0 and pts_opp == 0.0:
                             continue
                         gt_code = int(r["Game_Type"]) if pd.notna(r["Game_Type"]) else 1
-                        gt_str = "Regular Season" if gt_code == 1 else ("Playoffs" if gt_code == 2 else "Consolation")
-                        pr_str = "None" if gt_code == 1 else ("Consolation" if gt_code == 3 else "Playoffs")
+                        if gt_code == 4 or opp_n.upper() in ("BYE", "NONE", ""):
+                            gt_code = 4
+                            opp_n = "BYE"
+                        _gt_map = {1: "Regular Season", 2: "Playoffs", 3: "Consolation", 4: "Playoff Bye", 5: "Last Place Game"}
+                        _pr_map = {1: "None", 2: "Playoffs", 3: "Consolation", 4: "Bye", 5: "Last Place Game"}
+                        gt_str = _gt_map.get(gt_code, "Consolation")
+                        pr_str = _pr_map.get(gt_code, "Consolation")
                         row_dict = {
                             "Season": s_c,
                             "Week": int(w_c),
@@ -614,9 +619,11 @@ def load_data(_mtime_xlsb=0.0, _mtime_lo=0.0):
     def map_gt(r):
         gt = str(r.get('Game_Type_Str', '')).strip()
         pr = str(r.get('Playoff_Round', '')).lower()
-        if str(r.get('Opponent_Team_Name', '')).strip().upper() == 'BYE': return 4
+        opp_u = str(r.get('Opponent_Team_Name', '')).strip().upper()
+        if opp_u in ('BYE', 'NONE') or gt in ('Playoff Bye', 'Bye') or 'bye' in pr: return 4
+        if gt == 'Last Place Game' or 'last place' in pr: return 5
         if gt == 'Regular Season': return 1
-        if 'consolation' in pr or '3rd' in pr: return 3
+        if gt == 'Consolation' or 'consolation' in pr or '3rd' in pr: return 3
         return 2
 
     games['Game_Type'] = games.apply(map_gt, axis=1)
@@ -2367,6 +2374,162 @@ if active_tab != "Playoffs":
             del st.query_params[_k_rm]
 
 # ================= TAB 0: HOME =================
+LPG_SERIES_CONFIG = {
+    "2026": {
+        "weeks": [15, 16, 17],
+        "team_a": "Max",
+        "team_b": "Eli",
+        "seed_a": 11,
+        "seed_b": 12,
+        "weekly_adj_a": 0.0,
+        "weekly_adj_b": -20.0,
+        "adj_label": "Eli receives ?20.0 pts/wk (?60.0 total over Weeks 15?17)",
+    },
+}
+
+def _render_lpg_tracker(games_df, szn_clean, box_link_fn=None, max_width="780px", title_prefix="###"):
+    cfg = LPG_SERIES_CONFIG.get(str(szn_clean))
+    if not cfg:
+        return False
+    lpg_df = games_df[
+        (games_df["Season"].astype(str).str.replace(r"\.0$", "", regex=True).str.strip() == str(szn_clean))
+        & (games_df["Game_Type"] == 5)
+    ].copy()
+    if lpg_df.empty:
+        return False
+
+    ta, tb = cfg["team_a"], cfg["team_b"]
+    sa, sb = cfg["seed_a"], cfg["seed_b"]
+    adj_a, adj_b = float(cfg["weekly_adj_a"]), float(cfg["weekly_adj_b"])
+    weeks = cfg["weeks"]
+
+    lpg_df["Week_Int"] = pd.to_numeric(lpg_df["Week_Num"], errors="coerce").fillna(0).astype(int)
+    raw_by_wk = {}
+    for _, r in lpg_df.iterrows():
+        wk_i = int(r["Week_Int"])
+        tm = str(r["Team_Name"]).strip()
+        raw_by_wk[(wk_i, tm)] = float(r["Actual_Points"])
+
+    run_a = run_b = raw_sum_a = raw_sum_b = 0.0
+    adj_applied_a = adj_applied_b = 0.0
+    played_wks = []
+    tr_html = []
+
+    for wk_i in weeks:
+        has_wk = (wk_i, ta) in raw_by_wk and (wk_i, tb) in raw_by_wk
+        if has_wk:
+            played_wks.append(wk_i)
+            ra, rb = raw_by_wk[(wk_i, ta)], raw_by_wk[(wk_i, tb)]
+            na, nb = ra + adj_a, rb + adj_b
+            raw_sum_a += ra; raw_sum_b += rb
+            adj_applied_a += adj_a; adj_applied_b += adj_b
+            run_a += na; run_b += nb
+
+            ra_disp = box_link_fn(f"{ra:.2f}", szn_clean, wk_i, ta) if box_link_fn else f"{ra:.2f}"
+            rb_disp = box_link_fn(f"{rb:.2f}", szn_clean, wk_i, tb) if box_link_fn else f"{rb:.2f}"
+            a_adj_s = f"{adj_a:+.1f}" if adj_a else "0.0"
+            b_adj_s = f"{adj_b:+.1f}" if adj_b else "0.0"
+            diff_wk = na - nb
+            if abs(diff_wk) < 0.005:
+                wk_lead = "Tied"
+            elif diff_wk > 0:
+                wk_lead = f"{ta} +{diff_wk:.2f}"
+            else:
+                wk_lead = f"{tb} +{abs(diff_wk):.2f}"
+            tr_html.append(
+                f'<tr>'
+                f'<td style="padding:6px 8px;font-weight:700;border-bottom:1px solid #e5e7eb;">Wk {wk_i}</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">{ra_disp}</td>'
+                f'<td style="padding:6px 8px;text-align:right;color:#64748b;border-bottom:1px solid #e5e7eb;">{a_adj_s}</td>'
+                f'<td style="padding:6px 8px;text-align:right;font-weight:700;border-bottom:1px solid #e5e7eb;">{na:.2f}</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">{rb_disp}</td>'
+                f'<td style="padding:6px 8px;text-align:right;color:#b91c1c;border-bottom:1px solid #e5e7eb;">{b_adj_s}</td>'
+                f'<td style="padding:6px 8px;text-align:right;font-weight:700;border-bottom:1px solid #e5e7eb;">{nb:.2f}</td>'
+                f'<td style="padding:6px 8px;text-align:right;font-weight:700;border-bottom:1px solid #e5e7eb;">{wk_lead}</td>'
+                f'</tr>'
+            )
+        else:
+            a_adj_s = f"{adj_a:+.1f}" if adj_a else "0.0"
+            b_adj_s = f"{adj_b:+.1f}" if adj_b else "0.0"
+            tr_html.append(
+                f'<tr style="color:#94a3b8;background:#f8fafc;">'
+                f'<td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">Wk {wk_i}</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">?</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">{a_adj_s}</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">Pending</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">?</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">{b_adj_s}</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">Pending</td>'
+                f'<td style="padding:6px 8px;text-align:right;border-bottom:1px solid #e5e7eb;">?</td>'
+                f'</tr>'
+            )
+
+    last_wk = max(played_wks) if played_wks else 0
+    rem_wks = len(weeks) - len(played_wks)
+    diff_tot = run_a - run_b
+    if abs(diff_tot) < 0.005:
+        status_txt = f"TIED ({run_a:.2f} ? {run_b:.2f})"
+    elif diff_tot > 0:
+        status_txt = f"{ta} leads by +{diff_tot:.2f}"
+    else:
+        status_txt = f"{tb} leads by +{abs(diff_tot):.2f}"
+    if rem_wks == 0:
+        status_txt = f"FINAL ? {ta if diff_tot >= 0 else tb} escapes last place (+{abs(diff_tot):.2f})"
+
+    raw_diff = raw_sum_b - raw_sum_a
+    raw_ldr = f"{tb} +{raw_diff:.2f}" if raw_diff > 0 else (f"{ta} +{abs(raw_diff):.2f}" if raw_diff < 0 else "Tied")
+    rem_note = f" ? {rem_wks} wk(s) left ({rem_wks * adj_b:+.1f} pending for {tb})" if rem_wks > 0 and adj_b else ""
+    a_bg = "#ecfdf5;border:1px solid #a7f3d0;" if diff_tot > 0 else "#f8fafc;border:1px solid #e2e8f0;"
+    b_bg = "#ecfdf5;border:1px solid #a7f3d0;" if diff_tot < 0 else "#f8fafc;border:1px solid #e2e8f0;"
+
+    st.markdown(f"{title_prefix} {szn_clean} Last Place Game Tracker (Weeks {weeks[0]}?{weeks[-1]})")
+    html = "".join([
+        f'<div style="max-width:{max_width};border:1px solid #e2e8f0;border-left:5px solid #dc2626;border-radius:10px;background:#ffffff;padding:14px 16px;margin:4px 0 12px 0;box-shadow:0 1px 2px rgba(0,0,0,0.04);">',
+        f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">',
+        f'<div style="font-size:13px;color:#475569;font-weight:600;">Through Week {last_wk} of {weeks[-1]} &bull; Highest 3-week adjusted score escapes last place</div>',
+        f'<span style="background:#fef2f2;color:#991b1b;border:1px solid #fecaca;font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;">{status_txt}</span>',
+        f'</div>',
+        f'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">',
+        f'<div style="background:{a_bg}border-radius:8px;padding:10px 12px;">',
+        f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">#{sa} {ta}</div>',
+        f'<div style="font-size:26px;font-weight:900;color:#0f172a;line-height:1.15;">{run_a:.2f}</div>',
+        f'<div style="font-size:11px;color:#64748b;">Raw: {raw_sum_a:.2f} &bull; Adj applied: {adj_applied_a:+.1f}</div>',
+        f'</div>',
+        f'<div style="background:{b_bg}border-radius:8px;padding:10px 12px;">',
+        f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">#{sb} {tb}</div>',
+        f'<div style="font-size:26px;font-weight:900;color:#0f172a;line-height:1.15;">{run_b:.2f}</div>',
+        f'<div style="font-size:11px;color:#64748b;">Raw: {raw_sum_b:.2f} &bull; Adj applied: {adj_applied_b:+.1f}</div>',
+        f'</div>',
+        f'</div>',
+        f'<div style="overflow-x:auto;">',
+        f'<table style="width:100%;border-collapse:collapse;font-size:12.5px;">',
+        f'<thead><tr style="background:#f1f5f9;color:#334155;font-size:11px;text-transform:uppercase;">',
+        f'<th style="padding:6px 8px;text-align:left;">Week</th>',
+        f'<th style="padding:6px 8px;text-align:right;">{ta} Raw</th>',
+        f'<th style="padding:6px 8px;text-align:right;">Adj</th>',
+        f'<th style="padding:6px 8px;text-align:right;">{ta} Net</th>',
+        f'<th style="padding:6px 8px;text-align:right;">{tb} Raw</th>',
+        f'<th style="padding:6px 8px;text-align:right;">Adj</th>',
+        f'<th style="padding:6px 8px;text-align:right;">{tb} Net</th>',
+        f'<th style="padding:6px 8px;text-align:right;">Wk Margin</th>',
+        f'</tr></thead>',
+        f'<tbody>{"".join(tr_html)}',
+        f'<tr style="background:#f8fafc;font-weight:800;border-top:2px solid #cbd5e1;">',
+        f'<td style="padding:7px 8px;">Total</td>',
+        f'<td style="padding:7px 8px;text-align:right;">{raw_sum_a:.2f}</td>',
+        f'<td style="padding:7px 8px;text-align:right;color:#64748b;">{adj_applied_a:+.1f}</td>',
+        f'<td style="padding:7px 8px;text-align:right;">{run_a:.2f}</td>',
+        f'<td style="padding:7px 8px;text-align:right;">{raw_sum_b:.2f}</td>',
+        f'<td style="padding:7px 8px;text-align:right;color:#b91c1c;">{adj_applied_b:+.1f}</td>',
+        f'<td style="padding:7px 8px;text-align:right;">{run_b:.2f}</td>',
+        f'<td style="padding:7px 8px;text-align:right;">{ta + " +" + f"{diff_tot:.2f}" if diff_tot > 0 else (tb + " +" + f"{abs(diff_tot):.2f}" if diff_tot < 0 else "Tied")}</td>',
+        f'</tr></tbody></table></div>',
+        f'<div style="font-size:11px;color:#64748b;margin-top:8px;">Raw scoring so far: <b>{raw_ldr}</b> &bull; {cfg["adj_label"]}{rem_note}. Raw scores are kept separate for Box Scores, Weekly Bags, and player stats; Last Place Game weeks are excluded from All-Time H2H records.</div>',
+        f'</div>',
+    ])
+    st.markdown(html, unsafe_allow_html=True)
+    return True
+
 if active_tab == "Home":
     import odds_engine
 
@@ -2449,6 +2612,7 @@ if active_tab == "Home":
 
         st.markdown(f"### {szn_clean} Standings & Moneylines (Through Week {max_wk})")
         render_html_table(home_stnd_disp, highlight_fn=_hl_home_stnd, max_width="780px")
+        _render_lpg_tracker(games, szn_clean, box_link_fn=make_box_link, max_width="780px", title_prefix="###")
 
         col_lw, col_nw = st.columns([1.05, 1.35])
 
@@ -2933,12 +3097,12 @@ elif active_tab == "Franchise":
         elif fr_rec_sel == "Closest Games":
             _fmt_game_tbl(cg_fr.sort_values(['Abs_Margin', 'Season_Num', 'Week_Num'], ascending=[True, False, False]).head(10))
         elif fr_rec_sel == "Weekly Bag Weeks":
-            bags_fr = mgr_games[(mgr_games['Game_Type'] == 1) & (mgr_games['Is_Weekly_First'] == 1) & (mgr_games['Season_Num'] >= 2019)].copy()
+            bags_fr = mgr_games[(mgr_games['Is_Weekly_First'] == 1) & (mgr_games['Season_Num'] >= 2019)].copy()
             if bags_fr.empty:
                 st.info(f"{selected_team} has no weekly bags on record (2019+).")
             else:
                 bags_fr['Season_Str'] = bags_fr['Season'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
-                bags_fr['Type'] = 'Regular Season'
+                bags_fr['Type'] = bags_fr['Game_Type'].map({1: 'Regular Season', 2: 'Playoffs', 3: 'Consolation', 4: 'Playoff Bye', 5: 'Last Place Game'}).fillna('Other')
                 bags_fr['Signed_Margin'] = bags_fr['Actual_Points'] - bags_fr['Opp_Points']
                 _fmt_game_tbl(bags_fr.sort_values(['Season_Num', 'Week_Num'], ascending=[False, False]))
         elif fr_rec_sel == "Weekly Last Place Weeks":
@@ -3175,7 +3339,7 @@ elif active_tab == "Schedule":
                     '_gt': gt_i,
                     '_wk': wk_i,
                     'Week': wk_i,
-                    'Type': {1: 'Regular Season', 2: 'Playoffs', 3: 'Consolation', 4: 'Playoff Bye'}.get(gt_i, ''),
+                    'Type': {1: 'Regular Season', 2: 'Playoffs', 3: 'Consolation', 4: 'Playoff Bye', 5: 'Last Place Game'}.get(gt_i, ''),
                     'Opponent': opp_n,
                     'Result': res_s,
                     t_col: make_box_link(f"{float(r['Actual_Points']):.1f}", s_str, wk_i, s_team),
@@ -3480,30 +3644,34 @@ elif active_tab == "Matchups":
     with c1:
         team_a = st.selectbox("Team A", teams, key="m_team_a")
         team_b = st.selectbox("Team B", [t for t in teams if t != team_a], key="m_team_b")
-    h2h = games[(games['Team_Name'] == team_a) & (games['Opponent_Team_Name'] == team_b) & (games['Game_Type'].isin([1, 2]))].copy()
+    h2h = games[(games['Team_Name'] == team_a) & (games['Opponent_Team_Name'] == team_b) & (games['Game_Type'].isin([1, 2, 5]))].copy()
     if not h2h.empty:
-        w, l, t = int(h2h['W'].sum()), int(h2h['L'].sum()), int(h2h['T'].sum())
-        p_h2h = h2h[h2h['Game_Type'] == 2]
+        comp_h2h = h2h[h2h['Game_Type'].isin([1, 2])].copy()
+        w, l, t = int(comp_h2h['W'].sum()), int(comp_h2h['L'].sum()), int(comp_h2h['T'].sum())
+        p_h2h = comp_h2h[comp_h2h['Game_Type'] == 2]
         pw, pl, pt = int(p_h2h['W'].sum()), int(p_h2h['L'].sum()), int(p_h2h['T'].sum())
         tot_gp = w + l + t
-        avg_a = h2h['Actual_Points'].mean()
-        avg_b = h2h['Opp_Points'].mean()
-        max_a_row = h2h.loc[h2h['Actual_Points'].idxmax()]
-        max_b_row = h2h.loc[h2h['Opp_Points'].idxmax()]
         with c2:
             st.write(f"### {team_a} vs. {team_b}")
-            leader = f"{team_a} leads {w}-{l}" if w > l else (f"{team_b} leads {l}-{w}" if l > w else f"Tied {w}-{l}")
-            st.markdown(f"**All-Time Series:** {leader}" + (f"-{t}" if t > 0 else ""))
-            if len(p_h2h) == 0:
-                st.markdown("**Playoff Record:** No playoff matchups have occurred")
+            if comp_h2h.empty:
+                st.markdown("**All-Time Series:** No regular-season or playoff matchups")
             else:
-                p_lead = f"{team_a} leads {pw}-{pl}" if pw > pl else (f"{team_b} leads {pl}-{pw}" if pl > pw else f"Tied {pw}-{pl}")
-                st.markdown(f"**Playoff Record:** {p_lead}" + (f"-{pt}" if pt > 0 else ""))
-            st.markdown(f"**Avg Score:** {team_a} {avg_a:.1f} | {team_b} {avg_b:.1f}")
-            st.markdown(
-                f"**Series High Scores:** {team_a} {float(max_a_row['Actual_Points']):.1f} ({str(max_a_row['Season']).replace('.0','')}, W{max_a_row['Week']}) | "
-                f"{team_b} {float(max_b_row['Opp_Points']):.1f} ({str(max_b_row['Season']).replace('.0','')}, W{max_b_row['Week']})"
-            )
+                avg_a = comp_h2h['Actual_Points'].mean()
+                avg_b = comp_h2h['Opp_Points'].mean()
+                max_a_row = comp_h2h.loc[comp_h2h['Actual_Points'].idxmax()]
+                max_b_row = comp_h2h.loc[comp_h2h['Opp_Points'].idxmax()]
+                leader = f"{team_a} leads {w}-{l}" if w > l else (f"{team_b} leads {l}-{w}" if l > w else f"Tied {w}-{l}")
+                st.markdown(f"**All-Time Series:** {leader}" + (f"-{t}" if t > 0 else ""))
+                if len(p_h2h) == 0:
+                    st.markdown("**Playoff Record:** No playoff matchups have occurred")
+                else:
+                    p_lead = f"{team_a} leads {pw}-{pl}" if pw > pl else (f"{team_b} leads {pl}-{pw}" if pl > pw else f"Tied {pw}-{pl}")
+                    st.markdown(f"**Playoff Record:** {p_lead}" + (f"-{pt}" if pt > 0 else ""))
+                st.markdown(f"**Avg Score:** {team_a} {avg_a:.1f} | {team_b} {avg_b:.1f}")
+                st.markdown(
+                    f"**Series High Scores:** {team_a} {float(max_a_row['Actual_Points']):.1f} ({str(max_a_row['Season']).replace('.0','')}, W{max_a_row['Week']}) | "
+                    f"{team_b} {float(max_b_row['Opp_Points']):.1f} ({str(max_b_row['Season']).replace('.0','')}, W{max_b_row['Week']})"
+                )
 
         m_sub_view = st.radio(
             "Matchup View:",
@@ -3533,7 +3701,9 @@ elif active_tab == "Matchups":
                     )
 
             h2h['Winner'] = h2h.apply(lambda x: x['Team_Name'] if x['W'] == 1 else (x['Opponent_Team_Name'] if x['L'] == 1 else 'Tie'), axis=1)
-            h2h['Type'] = h2h['Game_Type'].map({1: 'Regular Season', 2: 'Playoffs'}).fillna(h2h['Game_Type_Str'])
+            h2h['Type'] = h2h['Game_Type'].map({1: 'Regular Season', 2: 'Playoffs', 5: 'Last Place Game'}).fillna(h2h['Game_Type_Str'])
+            if (h2h['Game_Type'] == 5).any():
+                st.caption("Last Place Game weeks are shown with raw scores for reference and excluded from All-Time H2H records, averages, and highs.")
             col_a, col_b = f'{team_a} Pts', f'{team_b} Pts'
             rk_col_a, rk_col_b = f'{team_a} PF Rank', f'{team_b} PF Rank'
             h2h[col_a] = h2h.apply(lambda r: make_box_link(f"{float(r['Actual_Points']):.1f}", r['Season_Str'], r['Week'], team_a), axis=1)
@@ -5710,6 +5880,7 @@ elif active_tab == "Playoffs":
 
         po_games = games[(games['Season'] == szn_clean) & (games['Game_Type'] == 2)].copy()
         cons_games = games[(games['Season'] == szn_clean) & (games['Game_Type'] == 3)].copy()
+        lpg_games = games[(games['Season'] == szn_clean) & (games['Game_Type'] == 5)].copy()
 
         bracket_css = '''
         <style>
@@ -5991,13 +6162,15 @@ elif active_tab == "Playoffs":
             st.markdown(f'<div class="dffl-brk-grid">{"".join(cols_html)}</div>', unsafe_allow_html=True)
 
             # Only show Last Place Game for 2026+ (no historical consolation/placement games)
-            if szn_clean.isdigit() and int(szn_clean) >= 2026 and not cons_games.empty:
-                cons_list = _dedup_round_games(cons_games)
-                lpg_played = [mc for mc in cons_list if {mc['s1'], mc['s2']} == {11, 12}]
-                if lpg_played:
-                    st.markdown("#### Last Place Bowl (#11 vs. #12)")
-                    c_cards = [_render_card_html(mc, "Last Place Game") for mc in lpg_played]
-                    st.markdown(f'<div style="max-width: 340px; margin-top: 10px;">{"".join(c_cards)}</div>', unsafe_allow_html=True)
+            if szn_clean.isdigit() and int(szn_clean) >= 2026:
+                _shown_lpg = _render_lpg_tracker(games, szn_clean, box_link_fn=make_box_link, max_width="780px", title_prefix="####")
+                if not _shown_lpg and not cons_games.empty:
+                    cons_list = _dedup_round_games(cons_games)
+                    lpg_played = [mc for mc in cons_list if {mc['s1'], mc['s2']} == {11, 12}]
+                    if lpg_played:
+                        st.markdown("#### Last Place Bowl (#11 vs. #12)")
+                        c_cards = [_render_card_html(mc, "Last Place Game") for mc in lpg_played]
+                        st.markdown(f'<div style="max-width: 340px; margin-top: 10px;">{"".join(c_cards)}</div>', unsafe_allow_html=True)
 
         else:
             # Active season (e.g. 2026) where playoffs haven't started yet -> Projected Playoff Bracket

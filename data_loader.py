@@ -135,9 +135,11 @@ def load_data():
     def map_gt(r):
         gt = str(r.get('Game_Type_Str', '')).strip()
         pr = str(r.get('Playoff_Round', '')).lower()
-        if str(r.get('Opponent_Team_Name', '')).strip().upper() == 'BYE': return 4
+        opp_u = str(r.get('Opponent_Team_Name', '')).strip().upper()
+        if opp_u in ('BYE', 'NONE') or gt in ('Playoff Bye', 'Bye') or 'bye' in pr: return 4
+        if gt == 'Last Place Game' or 'last place' in pr: return 5
         if gt == 'Regular Season': return 1
-        if 'consolation' in pr or '3rd' in pr: return 3
+        if gt == 'Consolation' or 'consolation' in pr or '3rd' in pr: return 3
         return 2
 
     games['Game_Type'] = games.apply(map_gt, axis=1)

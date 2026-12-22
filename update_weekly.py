@@ -25,6 +25,11 @@ TEAM_DICT = {
     7: "Austin", 8: "Matt", 9: "Sean", 10: "Keith", 11: "Noah", 12: "Lukas", 13: "Cam"
 }
 
+# Dedicated Last Place Game pairs (sorted team_id tuples, Weeks 15+)
+LAST_PLACE_MATCHUPS = {
+    2026: {(2, 6)},  # Eli vs. Max
+}
+
 MATCHUP_DICT = {
     (1, 2): 1, (1, 3): 2, (1, 4): 3, (1, 5): 4, (1, 6): 5, (1, 7): 6, (1, 8): 7, (1, 9): 8, (1, 10): 9, (1, 11): 10, (1, 12): 11,
     (2, 3): 12, (2, 4): 13, (2, 5): 14, (2, 6): 15, (2, 7): 16, (2, 8): 17, (2, 9): 18, (2, 10): 19, (2, 11): 20, (2, 12): 21,
@@ -119,8 +124,11 @@ def fetch_week_boxscores(league, session, eastern_tz, target_week, player_direct
         ]:
             if not team:
                 continue
+            pair = tuple(sorted([team.team_id, opponent.team_id])) if opponent else None
             if not opponent:
                 game_type_code = 4
+            elif int(target_week) >= 15 and pair in LAST_PLACE_MATCHUPS.get(SEASON, set()):
+                game_type_code = 5
             elif "CONSOLATION" in m_type:
                 game_type_code = 3
             elif "WINNER" in m_type or "PLAYOFF" in m_type:
@@ -128,11 +136,10 @@ def fetch_week_boxscores(league, session, eastern_tz, target_week, player_direct
             else:
                 game_type_code = 1
 
-            matchup_id = "N/A"
-            opp_team_name = "None"
+            matchup_id = None
+            opp_team_name = "BYE"
             if opponent:
-                pair = tuple(sorted([team.team_id, opponent.team_id]))
-                matchup_id = MATCHUP_DICT.get(pair, "N/A")
+                matchup_id = MATCHUP_DICT.get(pair, None)
                 opp_team_name = TEAM_DICT.get(opponent.team_id, opponent.team_name)
 
             real_team_name = TEAM_DICT.get(team.team_id, team.team_name)
@@ -382,7 +389,8 @@ def main():
         print(f"  Synced {len(rows)} player box-score rows for Week {wk}.")
 
     if box_changed:
-        df_main = df_main.sort_values(["Season", "Week", "Matchup_ID", "Team_ID"]).reset_index(drop=True)
+        df_main["_mid_sort"] = pd.to_numeric(df_main["Matchup_ID"], errors="coerce").fillna(9999)
+        df_main = df_main.sort_values(["Season", "Week", "_mid_sort", "Team_ID"]).drop(columns=["_mid_sort"]).reset_index(drop=True)
         player_cols = ["Player_ID", "Player_Name", "Position", "Date_of_Birth"]
         df_final_players = pd.DataFrame(list(player_directory.values()))[player_cols]
 
